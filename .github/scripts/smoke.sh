@@ -46,7 +46,7 @@ PY
   adb shell input keyevent KEYCODE_BACK; sleep 2
   tap_label "Kaynaklar"; shot 6-kaynaklar
   tap_label "Ayarlar"; shot 7-ayarlar
-  tap_label "Akış"; sleep 1
-  tap_label "Ara"; adb shell input text "Fatsa"; sleep 4; shot 8-ara
+  adb shell am start -a android.intent.action.VIEW -d "orduhaber://ara" $PKG >/dev/null; sleep 3
+  adb shell input text "Fatsa"; sleep 4; shot 8-ara
   rm -f dist/ui.xml dist/tap.txt
 fi

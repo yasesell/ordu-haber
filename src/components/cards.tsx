@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { timeAgo, type Article, type Source } from '../lib/news';
+import { initials, timeAgo, type Article, type Source } from '../lib/news';
 import { useApp } from '../lib/store';
 import { categoryColors } from '../lib/theme';
 import { Text } from './Text';
@@ -21,7 +21,7 @@ export function SourceBadge({ source, size = 'sm', light }: { source?: Source; s
   return (
     <View style={styles.badgeRow}>
       <View style={[styles.badgeDot, { width: d, height: d, borderRadius: d / 3, backgroundColor: source.color }]}>
-        <Text style={{ color: '#fff', fontSize: d * 0.55, fontWeight: '800' }}>{source.name.charAt(0)}</Text>
+        <Text style={{ color: '#fff', fontSize: d * 0.55, fontWeight: '800' }}>{initials(source.name)}</Text>
       </View>
       <Text numberOfLines={1} style={{ color: light ? 'rgba(255,255,255,0.92)' : colors.textSoft, fontSize: size === 'md' ? 14 : 12.5, fontWeight: '700' }}>
         {source.name}

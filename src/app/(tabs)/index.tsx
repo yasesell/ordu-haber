@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, HeroCard, MiniCard, RowCard } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useFeed, useSources } from '../../lib/hooks';
-import { CATEGORIES, todayLabel } from '../../lib/news';
+import { CATEGORIES, initials, todayLabel } from '../../lib/news';
 import { useApp } from '../../lib/store';
 
 export default function FeedScreen() {
@@ -45,7 +45,7 @@ export default function FeedScreen() {
           {visibleSources.map((s) => (
             <Pressable key={s.id} onPress={() => router.push({ pathname: '/kaynak/[id]', params: { id: s.id } })} style={styles.sourceItem} accessibilityLabel={s.name}>
               <View style={[styles.sourceCircle, { backgroundColor: s.color, borderColor: colors.bg }]}>
-                <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{s.name.charAt(0)}</Text>
+                <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(s.name)}</Text>
               </View>
               <Text numberOfLines={1} style={{ color: colors.textSoft, fontSize: 11.5, fontWeight: '600', maxWidth: 72, textAlign: 'center' }}>
                 {s.name}

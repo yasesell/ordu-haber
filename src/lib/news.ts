@@ -110,3 +110,10 @@ export function readMinutes(a: Article): number {
   const words = `${a.summary ?? ''} ${a.content ?? ''}`.split(/\s+/).filter(Boolean).length;
   return Math.max(1, Math.round(words / 200));
 }
+
+/** Kaynak kısaltması: adların çoğu "Ordu" ile başladığından ikinci kelimenin harfini öne alır (Ordu Gazete → G, OrduAjans → A) */
+export function initials(name: string): string {
+  const rest = name.replace(/^Ordu\s*/i, '').trim();
+  if (rest.length >= 3) return rest.charAt(0).toLocaleUpperCase('tr-TR');
+  return name.charAt(0).toLocaleUpperCase('tr-TR');
+}

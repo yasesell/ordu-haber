@@ -6,7 +6,7 @@ import { EmptyState } from '../../components/cards';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
-import { timeAgo } from '../../lib/news';
+import { initials, timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
 
 export default function SourcesScreen() {
@@ -49,7 +49,7 @@ export default function SourcesScreen() {
             accessibilityLabel={s.name}
           >
             <View style={[styles.avatar, { backgroundColor: s.color, opacity: on ? 1 : 0.4 }]}>
-              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{s.name.charAt(0)}</Text>
+              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(s.name)}</Text>
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ color: on ? colors.text : colors.muted, fontSize: 16.5, fontWeight: '800' }}>{s.name}</Text>
