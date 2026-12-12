@@ -1,0 +1,35 @@
+name: iOS derleme kontrolü
+
+# iOS için imzasız simülatör derlemesi: kodun iOS'ta derlendiğini doğrular.
+# App Store / TestFlight için Apple geliştirici hesabıyla `eas build -p ios` kullanılır (bkz. README).
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - name: iOS projesini oluştur
+        run: npx expo prebuild --platform ios --clean
+      - name: Simülatör için derle
+        run: |
+          cd ios
+          xcodebuild -workspace OrduHaber.xcworkspace -scheme OrduHaber -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+      - name: .app paketini zipler
+        run: |
+          cd ios/build/Build/Products/Release-iphonesimulator
+          zip -qry "$GITHUB_WORKSPACE/OrduHaber-simulator.zip" OrduHaber.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ordu-haber-ios-simulator
+          path: OrduHaber-simulator.zip

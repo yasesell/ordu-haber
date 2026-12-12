@@ -1,0 +1,169 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
+import { Image } from 'expo-image';
+import { router, useLocalSearchParams } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { EmptyState, RowCard, SourceBadge } from '../../components/cards';
+import { Text } from '../../components/Text';
+import { useSources } from '../../lib/hooks';
+import { cached, fetchArticle, fetchArticles, fullDate, readMinutes, type Article } from '../../lib/news';
+import { useApp } from '../../lib/store';
+import { errorText } from '../../lib/supabase';
+import { categoryColors } from '../../lib/theme';
+
+export default function ArticleScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const { colors, textScale, setTextScale, isBookmarked, toggleBookmark, markRead } = useApp();
+  const { map } = useSources();
+  const [a, setA] = useState<Article | null>(() => (id ? cached(id) ?? null : null));
+  const [error, setError] = useState<string | null>(null);
+  const [more, setMore] = useState<Article[]>([]);
+
+  useEffect(() => {
+    if (!id) return;
+    markRead(id);
+    if (!a) fetchArticle(id).then(setA).catch((e) => setError(errorText(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
+
+  useEffect(() => {
+    if (!a) return;
+    fetchArticles({ sourceId: a.source_id, limit: 6 })
+      .then((rows) => setMore(rows.filter((r) => r.id !== a.id).slice(0, 4)))
+      .catch(() => undefined);
+  }, [a]);
+
+  const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
+  if (!a) {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.bg, paddingTop: insets.top + 60 }}>
+        {error ? <EmptyState icon="alert-circle-outline" title="Haber açılamadı" text={error} /> : <ActivityIndicator color={colors.accent} />}
+        <Pressable onPress={back} style={[styles.floatBack, { top: insets.top + 8, backgroundColor: colors.surface }]} accessibilityLabel="Geri">
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
+        </Pressable>
+      </View>
+    );
+  }
+
+  const source = map[a.source_id];
+  const saved = isBookmarked(a.id);
+  const summary = a.summary?.replace(/…$/, '').trim() ?? '';
+  const body = a.content?.trim() ?? '';
+  const bodyStartsWithSummary = !!summary && body.startsWith(summary.slice(0, 60));
+  const paragraphs = body.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean);
+  const openSource = () => WebBrowser.openBrowserAsync(a.link, { toolbarColor: colors.bg, controlsColor: colors.accent }).catch(() => undefined);
+  const catColor = categoryColors[a.category ?? ''] ?? colors.accent;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 100 }}>
+        {a.image_url ? (
+          <Image source={a.image_url} style={{ width: '100%', aspectRatio: 16 / 10, backgroundColor: colors.surface2 }} contentFit="cover" transition={200} />
+        ) : (
+          <View style={{ height: insets.top + 64 }} />
+        )}
+
+        <View style={{ padding: 20, gap: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {a.category ? (
+              <View style={{ backgroundColor: `${catColor}22`, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 }}>
+                <Text style={{ color: catColor, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 }}>{a.category.toLocaleUpperCase('tr-TR')}</Text>
+              </View>
+            ) : null}
+            <Text style={{ color: colors.muted, fontSize: 12.5 }}>{readMinutes(a)} dk okuma</Text>
+          </View>
+
+          <Text selectable style={{ color: colors.text, fontSize: 27 * textScale, lineHeight: 34 * textScale, fontWeight: '800', letterSpacing: -0.3 }}>
+            {a.title}
+          </Text>
+
+          <View style={[styles.byline, { borderColor: colors.border }]}>
+            <Pressable onPress={() => router.push({ pathname: '/kaynak/[id]', params: { id: a.source_id } })} style={{ flex: 1, gap: 3 }}>
+              <SourceBadge source={source} size="md" />
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>
+                {a.author ? `${a.author} · ` : ''}
+                {fullDate(a.published_at)}
+              </Text>
+            </Pressable>
+          </View>
+
+          {summary && !bodyStartsWithSummary ? (
+            <Text selectable style={{ color: colors.text, fontSize: 18 * textScale, lineHeight: 27 * textScale, fontWeight: '600' }}>
+              {a.summary}
+            </Text>
+          ) : null}
+
+          {paragraphs.map((p, i) => (
+            <Text key={i} selectable style={{ color: colors.textSoft, fontSize: 17 * textScale, lineHeight: 27 * textScale }}>
+              {p}
+            </Text>
+          ))}
+
+          <Pressable onPress={openSource} style={({ pressed }) => [styles.sourceCta, { backgroundColor: colors.surface, borderColor: colors.border }, pressed && { opacity: 0.8 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontSize: 15.5, fontWeight: '800' }}>Haberin tamamı {source?.name ?? 'kaynağında'}</Text>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>
+                {a.link.replace(/^https?:\/\/(www\.)?/, '')}
+              </Text>
+            </View>
+            <Ionicons name="open-outline" size={20} color={colors.accent} />
+          </Pressable>
+        </View>
+
+        {more.length > 0 && (
+          <View>
+            <Text style={{ color: colors.text, fontSize: 19, fontWeight: '800', paddingHorizontal: 16, marginTop: 8, marginBottom: 4 }}>
+              {source?.name ?? 'Kaynaktan'} · diğer haberler
+            </Text>
+            {more.map((m) => (
+              <RowCard key={m.id} a={m} source={map[m.source_id]} />
+            ))}
+          </View>
+        )}
+      </ScrollView>
+
+      <Pressable onPress={back} style={[styles.floatBack, { top: insets.top + 8, backgroundColor: colors.surface }]} accessibilityLabel="Geri" hitSlop={8}>
+        <Ionicons name="chevron-back" size={22} color={colors.text} />
+      </Pressable>
+
+      <View style={[styles.bar, { paddingBottom: insets.bottom + 10, backgroundColor: colors.surface, borderTopColor: colors.border }]}>
+        <BarBtn icon="text-outline" label="Yazı boyutu" onPress={() => setTextScale(textScale >= 1.3 ? 0.9 : Math.round((textScale + 0.1) * 10) / 10)} />
+        <BarBtn
+          icon={saved ? 'bookmark' : 'bookmark-outline'}
+          label={saved ? 'Kaydedildi' : 'Kaydet'}
+          active={saved}
+          onPress={() => {
+            Haptics.selectionAsync().catch(() => undefined);
+            toggleBookmark(a);
+          }}
+        />
+        <BarBtn icon="share-social-outline" label="Paylaş" onPress={() => Share.share({ message: `${a.title}\n${a.link}`, url: a.link }).catch(() => undefined)} />
+        <Pressable onPress={openSource} style={[styles.primary, { backgroundColor: colors.accent }]} accessibilityLabel="Kaynakta aç">
+          <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Kaynakta aç</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  function BarBtn({ icon, label, onPress, active }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {
+    return (
+      <Pressable onPress={onPress} style={styles.barBtn} accessibilityLabel={label} hitSlop={6}>
+        <Ionicons name={icon} size={23} color={active ? colors.accent : colors.text} />
+      </Pressable>
+    );
+  }
+}
+
+const styles = StyleSheet.create({
+  floatBack: { position: 'absolute', left: 14, width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', elevation: 3, shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  byline: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth },
+  sourceCta: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16, borderRadius: 16, borderWidth: 1, marginTop: 6 },
+  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', paddingTop: 10, paddingHorizontal: 12, gap: 4, borderTopWidth: StyleSheet.hairlineWidth },
+  barBtn: { width: 46, height: 44, alignItems: 'center', justifyContent: 'center' },
+  primary: { flex: 1, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+});
