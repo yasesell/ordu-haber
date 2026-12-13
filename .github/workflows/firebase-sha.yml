@@ -1,0 +1,39 @@
+name: Firebase SHA ekle
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Virgülle ayrılmış SHA-1/SHA-256 parmak izleri'
+        required: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  sha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/cloud-platform,https://www.googleapis.com/auth/firebase
+      - name: Ekle
+        env:
+          T: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -e
+          B=https://firebase.googleapis.com/v1beta1/projects/orduhaber-99edd
+          APP=$(curl -sf -H "Authorization: Bearer $T" "$B/androidApps" | jq -r '.apps[]|select(.packageName=="com.orduhaber.app")|.appId')
+          echo "app=$APP"
+          EXIST=$(curl -sf -H "Authorization: Bearer $T" "$B/androidApps/$APP/sha" | jq -r '[.certificates[]?.shaHash]|join(",")')
+          echo "mevcut: $EXIST"
+          IFS=',' read -ra L <<< "${{ inputs.sha }}"
+          for s in "${L[@]}"; do
+            h=$(echo "$s" | tr -d ': ' | tr 'A-F' 'a-f'); [ ${#h} = 40 ] && t=SHA_1 || t=SHA_256
+            if echo "$EXIST" | grep -qi "$h"; then echo "zaten var: $h"; continue; fi
+            curl -sf -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+              -d "{\"shaHash\":\"$h\",\"certType\":\"$t\"}" "$B/androidApps/$APP/sha"; echo
+          done
+          curl -sf -H "Authorization: Bearer $T" "$B/androidApps/$APP/sha" | jq -r '.certificates[]|"\(.certType) \(.shaHash)"'
