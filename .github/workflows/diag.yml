@@ -20,4 +20,4 @@ jobs:
           P=orduhaber-99edd
           gcloud scheduler jobs list --location europe-west3 --project $P || true
           gcloud scheduler jobs describe firebase-schedule-fetchFeeds-europe-west3 --location europe-west3 --project $P || true
-          gcloud logging read 'resource.labels.service_name="fetchfeeds" OR resource.labels.function_name="fetchFeeds"' --project $P --freshness=6h --limit 40 --format='value(timestamp,severity,textPayload,jsonPayload.message)' || true
+          gcloud logging read 'resource.labels.service_name="fetchfeeds" OR resource.labels.function_name="fetchFeeds"' --project $P --freshness=6h --limit 8 --format=json | grep -E '"(refreshed|ok|removed|message|timestamp)"' | head -60 || true
