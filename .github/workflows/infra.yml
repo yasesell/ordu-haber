@@ -34,7 +34,14 @@ jobs:
           fi
       - name: E-posta bildirim kanalı ve hata alarmı
         run: |
-          CH=$(gcloud beta monitoring channels list --project $PROJECT --filter="labels.email_address=$ALERT_EMAIL" --format='value(name)' | head -1)
+          # Aynı e-posta için birden fazla kanal oluştuysa, alarmın kullandığı dışındakileri sil
+          USED=$(gcloud alpha monitoring policies list --project $PROJECT --filter='displayName="Haber toplayıcı hatası"' --format='value(notificationChannels)' | tr ';,' '\n\n' | head -1)
+          if [ -n "$USED" ]; then
+            for c in $(gcloud beta monitoring channels list --project $PROJECT --filter="labels.email_address=\"$ALERT_EMAIL\"" --format='value(name)'); do
+              [ "$c" != "$USED" ] && gcloud beta monitoring channels delete "$c" --project $PROJECT --force -q && echo "SONUC fazla kanal silindi: $c"
+            done
+          fi
+          CH=$(gcloud beta monitoring channels list --project $PROJECT --filter="labels.email_address=\"$ALERT_EMAIL\"" --format='value(name)' | head -1)
           if [ -z "$CH" ]; then
             CH=$(gcloud beta monitoring channels create --project $PROJECT --display-name="Ordu Haber uyarıları" --type=email --channel-labels=email_address=$ALERT_EMAIL --format='value(name)') || { echo "SONUC kanal: HATA"; exit 0; }
           fi
@@ -62,12 +69,14 @@ jobs:
           echo "SONUC fatura hesabı: ${BA:-yok/erişilemiyor}"
           [ -z "$BA" ] && exit 0
           if gcloud billing budgets list --billing-account=$BA --format='value(displayName)' 2>/dev/null | grep -q "Ordu Haber"; then echo "SONUC bütçe: zaten var"; exit 0; fi
-          CUR=$(gcloud billing accounts describe $BA --format='value(currencyCode)' 2>/dev/null)
-          case "$CUR" in TRY) AMT=400TRY ;; EUR) AMT=10EUR ;; ""|USD) AMT=10USD ;; *) AMT="10$CUR" ;; esac
-          echo "SONUC para birimi: ${CUR:-bilinmiyor} → $AMT"
-          gcloud billing budgets create --billing-account=$BA --display-name="Ordu Haber aylık" --budget-amount=$AMT \
-            --filter-projects=projects/$PROJECT --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
-            && echo "SONUC bütçe: kuruldu" || echo "SONUC bütçe: HATA (fatura hesabında yetki gerekir)"
+          # Fatura hesabının para birimi okunamıyor; sırayla TRY, USD, EUR denenir
+          for AMT in 400TRY 10USD 10EUR; do
+            if gcloud billing budgets create --billing-account=$BA --display-name="Ordu Haber aylık" --budget-amount=$AMT \
+              --filter-projects=projects/$PROJECT --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0; then
+              echo "SONUC bütçe: kuruldu ($AMT)"; exit 0
+            fi
+          done
+          echo "SONUC bütçe: HATA"
       - name: App Check — Play Integrity kaydı
         run: |
           TOKEN=$(gcloud auth print-access-token)
