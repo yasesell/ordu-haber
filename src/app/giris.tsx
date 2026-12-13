@@ -117,7 +117,7 @@ export default function LoginScreen() {
           {step === 'code' && (
             <>
               <Text style={{ color: colors.textSoft, fontSize: 15.5, lineHeight: 22, marginTop: 8, marginBottom: 26 }}>
-                {mail} adresine gelen 6 haneli kodu yaz ya da e-postadaki bağlantıya bu telefonda dokun. Birkaç dakikada gelmezse spam klasörüne bak.
+                {mail} adresine gelen 6 haneli kodu yaz. Birkaç dakikada gelmezse spam klasörüne bak.
               </Text>
               <Field
                 label="Giriş kodu"
