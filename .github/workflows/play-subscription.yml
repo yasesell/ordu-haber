@@ -1,0 +1,49 @@
+name: Play abonelik ürünü
+# "reklamsiz" aylık aboneliği Google Play'de oluşturur ve etkinleştirir (19,99 TL, yalnızca Türkiye).
+# Önkoşullar: Play Console'da ödeme profili; uygulamanın BILLING izinli bir sürümünün Play'e yüklenmiş olması;
+# github-deploy hizmet hesabına Play Console'da "Siparişleri ve abonelikleri yönet" izni.
+on:
+  workflow_dispatch:
+    inputs:
+      price:
+        description: Aylık fiyat (TL)
+        default: '19.99'
+permissions:
+  contents: read
+  id-token: write
+env:
+  PKG: com.orduhaber.app
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Aboneliği oluştur ve etkinleştir
+        env:
+          PRICE: ${{ inputs.price }}
+        run: |
+          T=$(gcloud auth print-access-token --scopes=https://www.googleapis.com/auth/androidpublisher 2>/dev/null || gcloud auth print-access-token)
+          B=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG
+          UNITS=${PRICE%.*}; FRAC=${PRICE#*.}; NANOS=$(printf '%-9s' "$FRAC" | tr ' ' 0)
+          if curl -sf -H "Authorization: Bearer $T" "$B/subscriptions/reklamsiz" >/dev/null; then
+            echo "SONUC abonelik zaten var"
+          else
+            BODY=$(jq -n --arg pkg "$PKG" --arg u "$UNITS" --argjson n "$NANOS" '{
+              packageName: $pkg, productId: "reklamsiz",
+              listings: [{ languageCode: "tr-TR", title: "Reklamsız Ordu Haber",
+                benefits: ["Akışta ve haberlerde reklam yok", "Tam ekran reklam yok"],
+                description: "Ordu Haber uygulamasını reklamsız kullan. İstediğin zaman iptal edebilirsin." }],
+              basePlans: [{ basePlanId: "aylik",
+                autoRenewingBasePlanType: { billingPeriodDuration: "P1M", gracePeriodDuration: "P3D", resubscribeState: "RESUBSCRIBE_STATE_ACTIVE", legacyCompatible: true },
+                regionalConfigs: [{ regionCode: "TR", newSubscriberAvailability: true, price: { currencyCode: "TRY", units: $u, nanos: $n } }] }] }')
+            curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+              "$B/subscriptions?productId=reklamsiz&regionsVersion.version=2022/02" -d "$BODY" | tee created.json
+            grep -q '"productId"' created.json && echo "SONUC abonelik oluşturuldu" || { echo "SONUC HATA"; exit 1; }
+          fi
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+            "$B/subscriptions/reklamsiz/basePlans/aylik:activate" -d "{\"packageName\":\"$PKG\",\"productId\":\"reklamsiz\",\"basePlanId\":\"aylik\"}" | tee act.json
+          grep -q '"ACTIVE"' act.json && echo "SONUC temel plan etkin" || echo "SONUC etkinleştirme yanıtı yukarıda"

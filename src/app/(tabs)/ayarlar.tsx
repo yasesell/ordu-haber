@@ -11,6 +11,7 @@ import { Button, ListRow } from '../../components/ui';
 import { privacyOptionsRequired, showPrivacyOptions } from '../../lib/ads';
 import { NOTIFY_CATEGORIES, useApp, type ThemeMode } from '../../lib/store';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
+import { usePremium } from '../../lib/premium';
 import { errorText } from '../../lib/firebase';
 
 const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -28,6 +29,7 @@ export default function SettingsScreen() {
     colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount,
     notify, setNotify, analytics, setAnalytics, notifyMode, notifyIlceler, notifyMuted, setNotifyPrefs,
   } = useApp();
+  const premium = usePremium();
   const toggleNotifyIlce = (id: string) => {
     if (notifyIlceler.includes(id)) setNotifyPrefs({ notifyIlceler: notifyIlceler.filter((x) => x !== id) });
     else if (notifyIlceler.length >= 3) Alert.alert('En fazla 3 ilçe', 'Bildirim için en fazla 3 ilçe seçebilirsin.');
@@ -115,7 +117,8 @@ export default function SettingsScreen() {
 
       <Label>Katkı</Label>
       <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
-        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} last />
+        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} />
+        <ListRow icon="sparkles-outline" label="Reklamsız Ordu Haber" value={premium.active ? 'Etkin' : undefined} onPress={() => router.push('/reklamsiz')} last />
       </View>
 
       {account?.isAdmin && (

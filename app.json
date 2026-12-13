@@ -40,7 +40,8 @@
       "versionCode": 200,
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
-        "android.permission.INTERNET"
+        "android.permission.INTERNET",
+        "com.android.vending.BILLING"
       ],
       "intentFilters": [
         {
@@ -129,7 +130,8 @@
           "cameraPermission": "Haber ihbarı için fotoğraf çekmek amacıyla kamera kullanılır.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-iap"
     ],
     "experiments": {
       "typedRoutes": false

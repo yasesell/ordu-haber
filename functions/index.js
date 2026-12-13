@@ -17,6 +17,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
+import { GoogleAuth } from 'google-auth-library';
 import { CATEGORIES, classify, isNotice } from './category.js';
 import { inQuiet, istParts, matchRule } from './notify-rules.js';
 import { DISTRICTS, locality } from './locality.js';
@@ -1120,6 +1121,38 @@ export const tipPhoto = onRequest({ memory: '256MiB', maxInstances: 3 }, async (
   res.set('Cache-Control', snap.get('status') === 'approved' ? 'public, max-age=86400' : 'private, no-store');
   res.set('Content-Type', 'image/jpeg');
   res.send(Buffer.from(photo, 'base64'));
+});
+
+// ---------------------------------------------------------------- reklamsız abonelik
+
+const PACKAGE = 'com.orduhaber.app';
+const SUB_SKU = 'reklamsiz';
+// Play Developer API'ye, Play Console'da yetkisi olan hesapla erişilir (Play Console → Kullanıcılar ve izinler)
+const PLAY_SA = 'github-deploy@orduhaber-99edd.iam.gserviceaccount.com';
+const playAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/androidpublisher'] });
+
+/** Uygulamadan gelen satın alma jetonunu Google Play'e sorar; aktifse bitiş tarihini döner. */
+export const verifySubscription = onCall({ ...callOpts, serviceAccount: PLAY_SA }, async (req) => {
+  const token = String(req.data?.purchaseToken ?? '');
+  if (req.data?.productId !== SUB_SKU || token.length < 20 || token.length > 2000) throw new HttpsError('invalid-argument', 'Geçersiz satın alma');
+  const client = await playAuth.getClient();
+  let sub;
+  try {
+    const r = await client.request({ url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${PACKAGE}/purchases/subscriptionsv2/tokens/${encodeURIComponent(token)}` });
+    sub = r.data;
+  } catch (e) {
+    logger.error('Abonelik doğrulanamadı', { status: e?.response?.status, msg: e?.message });
+    throw new HttpsError('unavailable', 'Satın alma şu an doğrulanamadı');
+  }
+  const item = (sub.lineItems ?? []).find((l) => l.productId === SUB_SKU);
+  const expiry = item?.expiryTime ? Date.parse(item.expiryTime) : null;
+  const active = ['SUBSCRIPTION_STATE_ACTIVE', 'SUBSCRIPTION_STATE_IN_GRACE_PERIOD'].includes(sub.subscriptionState) && !!expiry && expiry > Date.now();
+  // Kişisel veri saklanmaz: jetonun özeti, durum ve bitiş tarihi (iade/kötüye kullanım incelemesi için)
+  await db.collection('purchases').doc(createHash('sha256').update(token).digest('hex').slice(0, 40)).set(
+    { productId: SUB_SKU, state: sub.subscriptionState ?? null, expiry: expiry ? Timestamp.fromMillis(expiry) : null, uid: req.auth?.uid ?? null, checkedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  return { active, expiry };
 });
 
 // ---------------------------------------------------------------- tetikleyiciler

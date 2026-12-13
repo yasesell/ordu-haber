@@ -18,6 +18,7 @@ on:
       - '.github/workflows/ios-firebase.yml'
       - '.github/workflows/web-firebase.yml'
       - '.github/workflows/web-check.yml'
+      - '.github/workflows/play-subscription.yml'
       - '.github/scripts/web-shot.mjs'
       - 'web/**'
       - 'GoogleService-Info.plist'

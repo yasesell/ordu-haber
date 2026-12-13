@@ -15,6 +15,7 @@ import { Text } from '../components/Text';
 import { Welcome } from '../components/Welcome';
 import { initAds } from '../lib/ads';
 import { startAppCheck } from '../lib/firebase';
+import { initPremium } from '../lib/premium';
 import { AppProvider, useApp } from '../lib/store';
 
 startAppCheck();
@@ -44,6 +45,7 @@ function Root() {
 
   useEffect(() => {
     initAds();
+    initPremium();
   }, []);
 
   // Ekran istatistiği (kullanıcı kapatmışsa Firebase göndermez)

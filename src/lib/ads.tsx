@@ -31,8 +31,10 @@ let ready = false;
 const listeners = new Set<(v: boolean) => void>();
 const setReady = (v: boolean) => {
   ready = v;
-  listeners.forEach((l) => l(v));
+  // adFree aşağıda tanımlı; abonelikte reklam alanları açılmaz
+  listeners.forEach((l) => l(v && !isAdFree()));
 };
+const isAdFree = () => adFree;
 
 /** Uygulama açılışında bir kez: izin formu (gerekliyse), ardından SDK başlatma. */
 export async function initAds() {
@@ -63,8 +65,15 @@ export async function privacyOptionsRequired() {
 }
 export const showPrivacyOptions = () => AdsConsent.showPrivacyOptionsForm().catch(() => undefined);
 
+/** Reklamsız abonelik etkinse hiçbir reklam gösterilmez (bkz. premium.ts) */
+let adFree = false;
+export function setAdFree(v: boolean) {
+  adFree = v;
+  listeners.forEach((l) => l(ready && !adFree));
+}
+
 function useAdsReady() {
-  const [v, setV] = useState(ready);
+  const [v, setV] = useState(ready && !adFree);
   useEffect(() => {
     listeners.add(setV);
     return () => {
@@ -117,7 +126,7 @@ function loadInterstitial() {
 export function onArticleOpened() {
   opens += 1;
   const now = Date.now();
-  if (!ready || !loaded || !interstitial) return;
+  if (adFree || !ready || !loaded || !interstitial) return;
   if (opens % INTERSTITIAL_EVERY !== 0 || now - lastShown < INTERSTITIAL_GAP_MS) return;
   lastShown = now;
   interstitial.show().catch(() => undefined);
