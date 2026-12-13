@@ -28,6 +28,10 @@ gcloud iam workload-identity-pools providers describe ordu-haber --location=glob
 PN=$(gcloud projects describe $P --format='value(projectNumber)')
 gcloud iam service-accounts add-iam-policy-binding $SA --role=roles/iam.workloadIdentityUser \
   --member="principalSet://iam.googleapis.com/projects/$PN/locations/global/workloadIdentityPools/github/attribute.repository/$REPO" -q >/dev/null && echo "  depo bağlandı: $REPO"
+echo "== Cloud Functions servis ajanları"
+gcloud projects add-iam-policy-binding $P --member=serviceAccount:service-$PN@gcp-sa-pubsub.iam.gserviceaccount.com --role=roles/iam.serviceAccountTokenCreator --condition=None -q >/dev/null && echo "  pubsub tokenCreator"
+gcloud projects add-iam-policy-binding $P --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/run.invoker --condition=None -q >/dev/null && echo "  compute run.invoker"
+gcloud projects add-iam-policy-binding $P --member=serviceAccount:$PN-compute@developer.gserviceaccount.com --role=roles/eventarc.eventReceiver --condition=None -q >/dev/null && echo "  compute eventReceiver"
 echo "== İmza anahtarı"
 if gcloud secrets describe android-upload-keystore >/dev/null 2>&1; then
   echo "  zaten var, dokunulmadı"
