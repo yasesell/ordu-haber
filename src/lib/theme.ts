@@ -30,9 +30,9 @@ export const light: Colors = {
   text: '#15171C',
   textSoft: '#3A3F4A',
   muted: '#7A7F8B',
-  accent: '#D7263D',
+  accent: '#6B21A8',
   accentText: '#FFFFFF',
-  accentSoft: '#FBE4E7',
+  accentSoft: '#F1E6FB',
   read: '#8C909A',
 };
 
@@ -44,9 +44,9 @@ export const dark: Colors = {
   text: '#F2F3F5',
   textSoft: '#C9CDD5',
   muted: '#8A909C',
-  accent: '#F0435A',
+  accent: '#B57BFF',
   accentText: '#FFFFFF',
-  accentSoft: '#3A1A20',
+  accentSoft: '#2A1A3D',
   read: '#6E7380',
 };
 

@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -29,8 +30,8 @@ export default function FeedScreen() {
         <View style={{ flex: 1 }}>
           <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{todayLabel()}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={[styles.logo, { backgroundColor: colors.accent }]}>
-              <Text style={{ color: '#fff', fontSize: 15, fontWeight: '800' }}>52</Text>
+            <View style={styles.logo}>
+              <Image source={require('../../../assets/logo-badge.png')} style={{ width: 32, height: 32 }} contentFit="contain" />
             </View>
             <Text style={{ color: colors.text, fontSize: 30, fontWeight: '800', letterSpacing: -0.5 }}>Ordu Haber</Text>
           </View>

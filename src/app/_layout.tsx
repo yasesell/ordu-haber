@@ -97,7 +97,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
     <ScrollView style={{ flex: 1, backgroundColor: '#0F1115' }} contentContainerStyle={{ padding: 24, paddingTop: 80 }}>
       <Text style={{ color: '#F2F3F5', fontSize: 22, fontWeight: '800' }}>Bir hata oluştu</Text>
       <Text selectable style={{ color: '#F0435A', marginTop: 12, fontSize: 14 }}>{error.message}</Text>
-      <Pressable onPress={retry} style={{ marginTop: 24, backgroundColor: '#D7263D', padding: 14, borderRadius: 14, alignItems: 'center' }}>
+      <Pressable onPress={retry} style={{ marginTop: 24, backgroundColor: '#6B21A8', padding: 14, borderRadius: 14, alignItems: 'center' }}>
         <Text style={{ color: '#fff', fontWeight: '800' }}>Tekrar dene</Text>
       </Pressable>
     </ScrollView>
