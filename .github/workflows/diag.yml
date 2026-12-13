@@ -1,0 +1,23 @@
+name: Teşhis
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/diag.yml']
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Zamanlayıcı ve fonksiyon günlükleri
+        run: |
+          P=orduhaber-99edd
+          gcloud scheduler jobs list --location europe-west3 --project $P || true
+          gcloud scheduler jobs describe firebase-schedule-fetchFeeds-europe-west3 --location europe-west3 --project $P || true
+          gcloud logging read 'resource.labels.service_name="fetchfeeds" OR resource.labels.function_name="fetchFeeds"' --project $P --freshness=6h --limit 40 --format='value(timestamp,severity,textPayload,jsonPayload.message)' || true
