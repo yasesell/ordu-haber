@@ -44,3 +44,4 @@ yarn-error.*
 # .env yalnızca herkese açık anahtar içerir; gizli anahtar koyma
 .env
 hosting/public/.well-known/assetlinks.json
+hosting/public/web/

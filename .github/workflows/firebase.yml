@@ -13,6 +13,7 @@ on:
       - 'firebase.json'
       - 'hosting/**'
       - 'tests/**'
+      - 'web/**'
       - '.github/workflows/firebase.yml'
   workflow_dispatch:
 
@@ -66,6 +67,10 @@ jobs:
             eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com firebasehosting.googleapis.com \
             firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com firebaseinstallations.googleapis.com \
             runtimeconfig.googleapis.com cloudbilling.googleapis.com
+      - name: Web sürümünü derle (haberler + panel)
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: Android App Links doğrulama dosyası (assetlinks.json)
         # Play imza anahtarı (Firebase'e kayıtlı SHA-256) + yükleme anahtarı (doğrudan APK kurulumları için)
         run: |

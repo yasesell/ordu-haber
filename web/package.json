@@ -1,0 +1,14 @@
+{
+  "name": "ordu-haber-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/reader.js src/panel.js --bundle --splitting --minify --format=esm --chunk-names=chunks/[name]-[hash] --target=es2020 --outdir=../hosting/public/web --loader:.json=json"
+  },
+  "dependencies": {
+    "firebase": "^12.19.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
