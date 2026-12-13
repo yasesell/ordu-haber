@@ -8,8 +8,12 @@ for url in sys.argv[1:]:
     body = raw.decode('windows-1254', 'ignore')
     print('BAŞLIK', re.search(r'<title>(.*?)</title>', body, re.S).group(1).strip())
     # grup bağlantıları
-    for m in re.finditer(r'href="([^"]*(?:grupID|grupId|GrupID)[^"]*)"[^>]*>(.*?)</a>', body):
-        print('GRUP', html.unescape(m.group(1)), re.sub('<[^>]+>', '', m.group(2)).strip())
+    for m in re.finditer(r'<a[^>]*href="([^"]*)"[^>]*>(.*?)</a>', body, re.S):
+        txt = re.sub('<[^>]+>', '', m.group(2)).strip()
+        if re.search(r'Beyaz|K[ıi]rm[ıi]z[ıi]|Grup', txt) and len(txt) < 40:
+            print('GRUP', html.unescape(m.group(1))[:160], '—', txt)
+    for m in re.finditer(r'(__doPostBack\([^)]*\))[^>]*>(?:<[^>]+>)*([^<]{2,30})', body):
+        if re.search(r'Beyaz|K[ıi]rm[ıi]z[ıi]|Grup', m.group(2)): print('POSTBACK', m.group(1)[:160], '—', m.group(2))
     n = 0
     for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', body, re.S):
         cells = [html.unescape(re.sub(r'<[^>]+>', ' ', c)).split() for c in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
