@@ -29,3 +29,5 @@ jobs:
         run: python3 .github/scripts/tff-probe.py $SITES
         env:
           SITES: ${{ inputs.sites }}
+      - if: inputs.mode == 'sports'
+        run: node .github/scripts/sports-debug.mjs

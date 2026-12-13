@@ -11,6 +11,7 @@ on:
       - '.github/scripts/rss-probe.py'
       - '.github/scripts/page-probe.py'
       - '.github/scripts/tff-probe.py'
+      - '.github/scripts/sports-debug.mjs'
       - '.github/workflows/audit.yml'
       - '.github/workflows/maintenance.yml'
       - '.github/workflows/infra.yml'
