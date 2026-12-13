@@ -1,0 +1,52 @@
+name: Google Play'e yükle
+# Bir derlemenin AAB dosyasını Play Console'a (üretim kanalına, taslak olarak) yükler.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Derleme numarası (ör. 19)'
+        required: true
+      track:
+        description: 'Kanal'
+        default: production
+      notes:
+        description: 'Sürüm notu (tr-TR)'
+        default: "Ordu'nun yerel haberleri tek akışta: manşet bildirimleri, kaydetme, arama ve yeni mor tasarım."
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PKG: com.orduhaber.app
+    steps:
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Android Publisher API'yi aç
+        run: gcloud services enable androidpublisher.googleapis.com --project orduhaber-99edd
+      - name: AAB'yi indir
+        run: gh release download "build-${{ inputs.build }}" -R ${{ github.repository }} -p '*.aab' -O app.aab && ls -la app.aab
+      - name: Yükle
+        env:
+          T: ${{ steps.auth.outputs.access_token }}
+        run: |
+          set -e
+          API=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG
+          EDIT=$(curl -sf -X POST -H "Authorization: Bearer $T" "$API/edits" | jq -r .id)
+          echo "edit=$EDIT"
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/octet-stream" \
+            --data-binary @app.aab "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PKG/edits/$EDIT/bundles?uploadType=media" | tee bundle.json
+          VC=$(jq -r .versionCode bundle.json); test "$VC" != null
+          jq -n --arg vc "$VC" --arg notes "${{ inputs.notes }}" --arg track "${{ inputs.track }}" \
+            '{track:$track, releases:[{name:("2.0.0 (" + $vc + ")"), versionCodes:[$vc], status:"draft", releaseNotes:[{language:"tr-TR", text:$notes}]}]}' > track.json
+          curl -s -X PUT -H "Authorization: Bearer $T" -H "Content-Type: application/json" --data @track.json "$API/edits/$EDIT/tracks/${{ inputs.track }}" | tee track-out.json
+          curl -s -X POST -H "Authorization: Bearer $T" "$API/edits/$EDIT:commit" | tee commit.json
+          jq -e .id commit.json >/dev/null
