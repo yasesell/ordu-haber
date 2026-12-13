@@ -10,10 +10,12 @@ echo "== API'ler açılıyor (1-2 dk)"
 gcloud services enable iamcredentials.googleapis.com sts.googleapis.com secretmanager.googleapis.com \
   cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
   eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com firebasehosting.googleapis.com \
-  firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com
+  firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com \
+  cloudresourcemanager.googleapis.com firebase.googleapis.com iam.googleapis.com logging.googleapis.com \
+  firebaseinstallations.googleapis.com runtimeconfig.googleapis.com cloudbilling.googleapis.com serviceusage.googleapis.com
 echo "== Servis hesabı"
 gcloud iam service-accounts describe $SA >/dev/null 2>&1 || gcloud iam service-accounts create github-deploy --display-name="GitHub deploy (ordu-haber)"
-for r in roles/editor roles/firebase.admin roles/cloudfunctions.admin roles/run.admin roles/iam.serviceAccountUser roles/secretmanager.secretAccessor roles/cloudscheduler.admin; do
+for r in roles/editor roles/firebase.admin roles/cloudfunctions.admin roles/run.admin roles/iam.serviceAccountUser roles/secretmanager.secretAccessor roles/cloudscheduler.admin roles/serviceusage.serviceUsageAdmin; do
   gcloud projects add-iam-policy-binding $P --member=serviceAccount:$SA --role=$r --condition=None -q >/dev/null && echo "  $r"
 done
 echo "== GitHub kimlik havuzu"
