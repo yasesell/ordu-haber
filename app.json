@@ -34,6 +34,23 @@
       "permissions": [
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.INTERNET"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "orduhaber-99edd.web.app",
+              "pathPrefix": "/h/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
       ]
     },
     "web": {

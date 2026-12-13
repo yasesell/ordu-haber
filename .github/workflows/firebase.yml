@@ -66,6 +66,21 @@ jobs:
             eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com firebasehosting.googleapis.com \
             firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com firebaseinstallations.googleapis.com \
             runtimeconfig.googleapis.com cloudbilling.googleapis.com
+      - name: Android App Links doğrulama dosyası (assetlinks.json)
+        # Play imza anahtarı (Firebase'e kayıtlı SHA-256) + yükleme anahtarı (doğrudan APK kurulumları için)
+        run: |
+          T=$(gcloud auth print-access-token)
+          PLAY=$(curl -sf -H "Authorization: Bearer $T" -H "X-Goog-User-Project: $PROJECT" \
+            "https://firebase.googleapis.com/v1beta1/projects/$PROJECT/androidApps/1:673631212657:android:6f20fa4d3fcf521368b7d0/sha" \
+            | jq -r '[.certificates[]?|select(.certType=="SHA_256")|.shaHash]|join(" ")')
+          PW=$(gcloud secrets versions access latest --secret=android-upload-password --project=$PROJECT)
+          gcloud secrets versions access latest --secret=android-upload-keystore --project=$PROJECT | base64 -d > "$RUNNER_TEMP/u.jks"
+          UPLOAD=$(keytool -list -v -keystore "$RUNNER_TEMP/u.jks" -storepass "$PW" | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          rm -f "$RUNNER_TEMP/u.jks"
+          FPS=$(for h in $PLAY $UPLOAD; do echo "$h"; done | sort -u | sed 's/../&:/g;s/:$//' | tr 'a-f' 'A-F' | jq -R . | jq -s -c .)
+          echo "Parmak izleri: $FPS"
+          jq -n --argjson fps "$FPS" '[{relation:["delegate_permission/common.handle_all_urls"],target:{namespace:"android_app",package_name:"com.orduhaber.app",sha256_cert_fingerprints:$fps}}]' > hosting/public/assetlinks.json
+          cat hosting/public/assetlinks.json
       - name: Firebase'e yükle
         # İlk kurulumda Google tarafı (Cloud Build, Eventarc yetkileri) gecikebilir: başarısızsa bekleyip yeniden dener
         run: |

@@ -10,6 +10,7 @@ import { useFeed, useSources } from '../../lib/hooks';
 import { FEED_TABS, initials, todayLabel } from '../../lib/news';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { groupSimilar } from '../../lib/similar';
+import { TodayStrip } from '../../components/TodayStrip';
 import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 
@@ -75,6 +76,8 @@ export default function FeedScreen() {
           ))}
         </ScrollView>
       )}
+
+      {category !== 'Türkiye' && <TodayStrip />}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {FEED_TABS.map((c) => {

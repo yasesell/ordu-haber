@@ -1,20 +1,67 @@
 {
   "firestore": [
-    { "database": "haber", "rules": "firestore.rules", "indexes": "firestore.indexes.json" }
+    {
+      "database": "haber",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    }
   ],
   "functions": [
     {
       "source": "functions",
       "codebase": "default",
       "runtime": "nodejs22",
-      "ignore": ["node_modules", ".git", "*.log", "seed.mjs", "audit.mjs", "maintenance.mjs", "test"]
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.log",
+        "seed.mjs",
+        "audit.mjs",
+        "maintenance.mjs",
+        "test"
+      ]
     }
   ],
   "hosting": {
     "public": "hosting/public",
     "cleanUrls": true,
     "trailingSlash": false,
-    "ignore": ["firebase.json", "**/.*"],
-    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=600" }] }]
+    "ignore": [
+      "firebase.json",
+      "**/.*"
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=600"
+          }
+        ]
+      },
+      {
+        "source": "/assetlinks.json",
+        "headers": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "/h/**",
+        "function": {
+          "functionId": "share",
+          "region": "europe-west3"
+        }
+      },
+      {
+        "source": "/.well-known/assetlinks.json",
+        "destination": "/assetlinks.json"
+      }
+    ]
   }
 }

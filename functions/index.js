@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { setGlobalOptions } from 'firebase-functions/v2';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 import { initializeApp } from 'firebase-admin/app';
@@ -870,6 +870,52 @@ export const adminAuditLog = onCall(callOpts, async (req) => {
     detail: d.get('detail') ?? {},
     at: d.get('at')?.toDate().toISOString() ?? null,
   }));
+});
+
+// ---------------------------------------------------------------- paylaşım sayfası
+
+const PLAY_URL = 'https://play.google.com/store/apps/details?id=com.orduhaber.app';
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+/**
+ * https://orduhaber-99edd.web.app/h/<haber> — paylaşılan haber bağlantısı.
+ * Uygulama yüklü Android telefonda doğrudan uygulamada açılır (App Links); değilse bu sayfa
+ * önizleme (WhatsApp/Facebook kartı için og: etiketleri), kaynağa bağlantı ve Play bağlantısı gösterir.
+ */
+export const share = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
+  const id = String(req.path.split('/').filter(Boolean).pop() ?? '').replace(/[^a-f0-9]/gi, '').slice(0, 40);
+  const snap = id ? await db.collection('articles').doc(id).get() : null;
+  const a = snap?.exists && snap.get('visible') ? snap.data() : null;
+  const src = a ? (await db.collection('sources').doc(a.sourceId).get()).data() : null;
+  const title = a ? a.title : 'Ordu Haber';
+  const desc = a ? a.summary ?? `${src?.name ?? 'Yerel kaynak'} haberi` : "Ordu'nun ve ilçelerinin yerel haberleri tek yerde.";
+  const url = `https://orduhaber-99edd.web.app/h/${id}`;
+  res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+  res.status(a ? 200 : 404).send(`<!doctype html><html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)} · Ordu Haber</title>
+<meta name="description" content="${esc(desc)}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="Ordu Haber">
+<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:url" content="${esc(url)}">${a?.imageUrl ? `<meta property="og:image" content="${esc(a.imageUrl)}">` : ''}
+<meta name="twitter:card" content="${a?.imageUrl ? 'summary_large_image' : 'summary'}">
+<meta name="robots" content="noindex">
+<style>:root{--bg:#fff;--text:#15121a;--soft:#4b4655;--muted:#837c8f;--accent:#6B21A8;--card:#f4f0f8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f0d12;--text:#f2eff6;--soft:#cbc4d6;--muted:#958da3;--accent:#B57BFF;--card:#1b1821}}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}header{display:flex;align-items:center;gap:10px;margin-bottom:18px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800}
+img.hero{width:100%;border-radius:16px;aspect-ratio:16/9;object-fit:cover;background:var(--card)}h1{font-size:24px;line-height:1.25;margin:16px 0 8px}
+p{color:var(--soft)}.muted{color:var(--muted);font-size:14px}.btn{display:block;text-align:center;padding:14px;border-radius:999px;font-weight:700;text-decoration:none;margin-top:12px}
+.primary{background:var(--accent);color:#fff}.ghost{background:var(--card);color:var(--text)}</style></head>
+<body><main><header><div class="logo">OH</div><strong>Ordu Haber</strong></header>
+${a ? `${a.imageUrl ? `<img class="hero" src="${esc(a.imageUrl)}" alt="">` : ''}
+<h1>${esc(a.title)}</h1><p>${esc(a.summary ?? '')}</p>
+<p class="muted">${esc(src?.name ?? '')} · Haberin tamamı ve tüm hakları kaynağına aittir.</p>
+<a class="btn primary" href="${esc(a.link)}" rel="noopener">Haberin devamını ${esc(src?.name ?? 'kaynakta')} sitesinde oku</a>`
+    : '<h1>Haber bulunamadı</h1><p>Bu haber kaldırılmış ya da süresi dolmuş olabilir.</p>'}
+<a class="btn ghost" href="${PLAY_URL}">Ordu Haber uygulamasını indir</a>
+</main></body></html>`);
 });
 
 // ---------------------------------------------------------------- tetikleyiciler

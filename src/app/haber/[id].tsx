@@ -152,7 +152,10 @@ export default function ArticleScreen() {
             toggleBookmark(a);
           }}
         />
-        <BarBtn icon="share-social-outline" label="Paylaş" onPress={() => Share.share({ message: `${a.title}\n${a.link}`, url: a.link }).catch(() => undefined)} />
+        <BarBtn icon="share-social-outline" label="Paylaş" onPress={() => {
+            const url = `https://orduhaber-99edd.web.app/h/${a.id}`;
+            Share.share({ message: `${a.title}\n${url}`, url }).catch(() => undefined);
+          }} />
         {account?.isAdmin && <BarBtn icon="shield-outline" label="Yönet" onPress={() => manage(a)} />}
         <Pressable onPress={openSource} style={[styles.primary, { backgroundColor: colors.accent }]} accessibilityLabel="Kaynakta aç">
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Kaynakta aç</Text>
