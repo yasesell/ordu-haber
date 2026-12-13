@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF4D5E"/><stop offset="1" stop-color="#B5122B"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9A5A2C"/><stop offset="1" stop-color="#C98A50"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#9BD36A"/><stop offset="1" stop-color="#4E9A3A"/>
+    </linearGradient>
+    <clipPath id="nut">
+      <path d="M512 214C620 262 772 384 772 574c0 152-112 262-260 262-46 0-90-11-128-32l-128 40 38-118c-24-42-38-92-38-152 0-190 152-312 256-360z"/>
+    </clipPath>
+  </defs>
+  <rect width="1024" height="1024" rx="228" fill="url(#bg)"/>
+  <!-- fındık yaprakları (arkada) -->
+  <path d="M500 300C430 210 300 170 190 210c40 110 160 170 290 140" fill="url(#leaf)"/>
+  <path d="M206 222c90 10 190 50 278 110" stroke="#3E7F2E" stroke-width="12" fill="none" stroke-linecap="round" opacity=".6"/>
+  <path d="M524 300c70-90 200-130 310-90-40 110-160 170-290 140" fill="url(#leaf)"/>
+  <path d="M818 222c-90 10-190 50-278 110" stroke="#3E7F2E" stroke-width="12" fill="none" stroke-linecap="round" opacity=".6"/>
+  <!-- fındık: üstü kabuk, altı balon -->
+  <path d="M512 214C620 262 772 384 772 574c0 152-112 262-260 262-46 0-90-11-128-32l-128 40 38-118c-24-42-38-92-38-152 0-190 152-312 256-360z" fill="#FFF8F0"/>
+  <g clip-path="url(#nut)">
+    <path d="M200 200h624v250c-90 30-200 46-312 46s-222-16-312-46z" fill="url(#shell)"/>
+    <path d="M512 214v260M440 250c-20 60-28 140-24 220M584 250c20 60 28 140 24 220" stroke="#B87A45" stroke-width="16" stroke-linecap="round" fill="none" opacity=".7"/>
+  </g>
+  <!-- haber satırları -->
+  <rect x="400" y="560" width="224" height="40" rx="20" fill="#D7263D"/>
+  <rect x="400" y="634" width="164" height="40" rx="20" fill="#D7263D" opacity=".55"/>
+  <rect x="400" y="708" width="200" height="40" rx="20" fill="#D7263D" opacity=".3"/>
+</svg>
