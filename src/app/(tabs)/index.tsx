@@ -2,21 +2,25 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, HeroCard, MiniCard, RowCard } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useFeed, useSources } from '../../lib/hooks';
-import { CATEGORIES, initials, todayLabel } from '../../lib/news';
+import { FEED_TABS, initials, todayLabel } from '../../lib/news';
+import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
-  const { colors, hidden, ready } = useApp();
+  const { colors, hidden, ready, ilce, setIlce } = useApp();
   const [category, setCategory] = useState('Tümü');
+  const [picking, setPicking] = useState(false);
   const { sources, map, reload: reloadSources } = useSources();
-  const feed = useFeed({ category, hidden, enabled: ready, withPinned: category === 'Tümü' });
+  // "Türkiye" sekmesi ilçeden bağımsızdır (ulusal haberler)
+  const district = category === 'Türkiye' ? null : ilce;
+  const feed = useFeed({ category, hidden, enabled: ready, withPinned: category === 'Tümü' && !district, ilce: district });
 
   // İlk 6 haber: 1 manşet + 5'li yan şerit; geri kalanı liste
   const split = feed.items.length >= 9;
@@ -37,6 +41,18 @@ export default function FeedScreen() {
             <Text style={{ color: colors.text, fontSize: 30, fontWeight: '800', letterSpacing: -0.5 }}>Ordu Haber</Text>
           </View>
         </View>
+        <Pressable
+          onPress={() => setPicking(true)}
+          style={[styles.districtBtn, { backgroundColor: ilce ? colors.accent : colors.surface }]}
+          accessibilityLabel={`İlçe seç, şu an ${ilce ? DISTRICTS[ilce] : 'tüm Ordu'}`}
+          hitSlop={6}
+        >
+          <Ionicons name="location" size={15} color={ilce ? '#fff' : colors.accent} />
+          <Text numberOfLines={1} style={{ color: ilce ? '#fff' : colors.text, fontSize: 13.5, fontWeight: '800', maxWidth: 92 }}>
+            {ilce ? DISTRICTS[ilce] : 'Tüm Ordu'}
+          </Text>
+          <Ionicons name="chevron-down" size={14} color={ilce ? '#fff' : colors.muted} />
+        </Pressable>
         <Pressable onPress={() => router.push('/ara')} style={[styles.iconBtn, { backgroundColor: colors.surface }]} accessibilityLabel="Ara" hitSlop={8}>
           <Ionicons name="search" size={21} color={colors.text} />
         </Pressable>
@@ -58,7 +74,7 @@ export default function FeedScreen() {
       )}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {CATEGORIES.map((c) => {
+        {FEED_TABS.map((c) => {
           const on = c === category;
           return (
             <Pressable
@@ -90,7 +106,38 @@ export default function FeedScreen() {
     </View>
   );
 
+  const picker = (
+    <Modal visible={picking} transparent animationType="slide" onRequestClose={() => setPicking(false)}>
+      <Pressable style={styles.backdrop} onPress={() => setPicking(false)} />
+      <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: insets.bottom + 16 }]}>
+        <View style={[styles.grip, { backgroundColor: colors.border }]} />
+        <Text style={{ color: colors.text, fontSize: 18, fontWeight: '800', marginBottom: 4 }}>İlçem</Text>
+        <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 12 }}>Seçtiğin ilçenin haberleri akışta gösterilir. Seçimin hatırlanır.</Text>
+        <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={styles.districtGrid}>
+          {[{ id: null as string | null, name: 'Tüm Ordu' }, ...DISTRICT_LIST].map((d) => {
+            const on = d.id === ilce;
+            return (
+              <Pressable
+                key={d.id ?? 'tum'}
+                onPress={() => {
+                  setIlce(d.id);
+                  setPicking(false);
+                }}
+                style={[styles.districtChip, { backgroundColor: on ? colors.accent : colors.bg, borderColor: on ? colors.accent : colors.border }]}
+                accessibilityState={{ selected: on }}
+              >
+                <Text style={{ color: on ? '#fff' : colors.text, fontWeight: '700', fontSize: 14 }}>{d.name}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+
   return (
+    <>
+    {picker}
     <FlatList
       style={{ flex: 1, backgroundColor: colors.bg }}
       data={rows}
@@ -108,7 +155,11 @@ export default function FeedScreen() {
         ) : hero ? undefined : feed.error ? (
           <EmptyState icon="cloud-offline-outline" title="Haberler yüklenemedi" text={feed.error} />
         ) : (
-          <EmptyState icon="newspaper-outline" title="Bu kategoride haber yok" text="Başka bir kategori seç ya da aşağı çekip yenile." />
+          <EmptyState
+            icon="newspaper-outline"
+            title={district ? `${DISTRICTS[district]} için bu kategoride haber yok` : 'Bu kategoride haber yok'}
+            text={district ? 'Başka bir kategori seç ya da ilçeyi "Tüm Ordu" yap.' : 'Başka bir kategori seç ya da aşağı çekip yenile.'}
+          />
         )
       }
       ListFooterComponent={feed.loadingMore ? <ActivityIndicator style={{ marginVertical: 20 }} color={colors.accent} /> : <View style={{ height: 24 }} />}
@@ -129,6 +180,7 @@ export default function FeedScreen() {
       initialNumToRender={8}
       windowSize={9}
     />
+    </>
   );
 }
 
@@ -136,6 +188,12 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingBottom: 8, gap: 12 },
   logo: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  districtBtn: { height: 42, borderRadius: 21, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12 },
+  backdrop: { flex: 1, backgroundColor: '#0008' },
+  sheet: { paddingHorizontal: 20, paddingTop: 10, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  grip: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 14 },
+  districtGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 },
+  districtChip: { paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, borderWidth: 1 },
   sourceStrip: { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 4, gap: 4 },
   sourceItem: { alignItems: 'center', gap: 5, width: 74 },
   sourceCircle: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', borderWidth: 2 },

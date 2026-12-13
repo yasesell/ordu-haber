@@ -36,4 +36,6 @@ test('yerel ve ulusal ayrımı', () => {
   assert.equal(locality({ title: 'Kamu personeli olmak isteyenlere müjde: 7 bin alım' }).yerel, true, 'emin değilsek yerel');
   assert.equal(locality({ title: 'Erdoğan: Ortak bir gelecek inşa ediyoruz', labels: ['Türkiye'] }).yerel, false);
   assert.equal(locality({ title: 'Samsun’da Balkan Türkleri buluştu', summary: 'Ordulu hemşehriler de katıldı' }).yerel, true);
+  assert.equal(locality({ title: 'Başkan Güler Ankara’da', sourceDistrict: 'fatsa' }).yerel, true, 'ilçe kaynağında yöneticinin Ankara ziyareti');
+  assert.equal(locality({ title: 'Ankara’da büyük miting yapıldı' }).yerel, false);
 });

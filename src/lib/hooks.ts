@@ -23,14 +23,14 @@ export function useSources() {
 }
 
 /** Sayfalı haber akışı: ilk yükleme, aşağı çekip yenileme, sonsuz kaydırma */
-export function useFeed(opts: { category?: string; sourceId?: string; hidden?: string[]; enabled?: boolean; withPinned?: boolean }) {
+export function useFeed(opts: { category?: string; sourceId?: string; hidden?: string[]; enabled?: boolean; withPinned?: boolean; ilce?: string | null }) {
   const [items, setItems] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const key = JSON.stringify([opts.category, opts.sourceId, opts.hidden, opts.withPinned]);
+  const key = JSON.stringify([opts.category, opts.sourceId, opts.hidden, opts.withPinned, opts.ilce]);
   const reqId = useRef(0);
   const enabled = opts.enabled !== false;
 
@@ -38,7 +38,7 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
     const id = ++reqId.current;
     try {
       const [{ rows, done: end }, pinned] = await Promise.all([
-        fetchArticlesPage({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden }),
+        fetchArticlesPage({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden, ilce: opts.ilce }),
         opts.withPinned ? fetchPinned() : Promise.resolve(null),
       ]);
       if (id !== reqId.current) return;
@@ -74,6 +74,7 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
         category: opts.category,
         sourceId: opts.sourceId,
         hidden: opts.hidden,
+        ilce: opts.ilce,
         afterId: items[items.length - 1].id,
       });
       setItems((prev) => {

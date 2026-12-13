@@ -76,6 +76,9 @@ export function locality({ title = '', summary = '', labels = [], sourceDistrict
   const ordu = found.length > 0 || ORDU_RE.test(t);
   if (ordu) return { ilceler, yerel: true };
   const lab = labels.map(fold).some((l) => NATIONAL_LABELS.test(l));
-  const other = OTHER_RE.test(fold(title)) || NATIONAL_RE.test(fold(title));
+  const ft = fold(title);
+  // İlçe kaynağında "Ankara'da" çoğunlukla yerel yöneticinin ziyaretidir; tek başına ulusal saymaya yetmez
+  const otherPlace = sourceDistrict ? new RegExp(OTHER_RE.source.replace('ankara|', '')).test(ft) : OTHER_RE.test(ft);
+  const other = otherPlace || NATIONAL_RE.test(ft);
   return { ilceler, yerel: !(lab || other) };
 }

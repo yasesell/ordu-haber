@@ -33,10 +33,12 @@ type Persisted = {
   /** Manşet bildirimleri: null = henüz sorulmadı */
   notify: boolean | null;
   analytics: boolean;
+  /** İlçem: ana akışın süzüldüğü ilçe (null = tüm Ordu) */
+  ilce: string | null;
 };
 
 const KEY = 'ordu-haber:v1';
-const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [], notify: null, analytics: true };
+const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [], notify: null, analytics: true, ilce: null };
 const TOPIC = 'manset';
 const ADMIN_TOPIC = 'yonetim';
 
@@ -64,6 +66,7 @@ type Ctx = Persisted & {
   refreshAccount: () => Promise<void>;
   setNotify: (on: boolean) => Promise<boolean>;
   setAnalytics: (on: boolean) => void;
+  setIlce: (ilce: string | null) => void;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -278,6 +281,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return true;
       },
       setAnalytics: (on) => update((s) => ({ ...s, analytics: on })),
+      setIlce: (ilce) => update((s) => ({ ...s, ilce })),
     };
   }, [state, ready, scheme, update, account, authReady, syncing, uid, user, loadAccount]);
 

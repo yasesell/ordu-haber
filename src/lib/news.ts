@@ -39,6 +39,8 @@ export type Source = {
 };
 
 export const CATEGORIES = ['Tümü', 'Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat', 'Vefat'];
+/** Ana akıştaki sekmeler: kategoriler + Ordu dışı (ulusal) haberler */
+export const FEED_TABS = [...CATEGORIES, 'Türkiye'];
 export const PAGE = 25;
 
 type Snap = Awaited<ReturnType<typeof getDoc>>;
@@ -112,10 +114,16 @@ export async function fetchArticlesPage(opts: {
   afterId?: string;
   hidden?: string[];
   limit?: number;
+  /** İlçe kısa adı (ör. "unye"): yalnızca o ilçeyle ilgili haberler */
+  ilce?: string | null;
 }): Promise<{ rows: Article[]; done: boolean }> {
   const base: Constraint[] = [where('visible', '==', true)];
-  if (opts.category && opts.category !== 'Tümü') base.push(where('category', '==', opts.category));
+  const national = opts.category === 'Türkiye';
   if (opts.sourceId) base.push(where('sourceId', '==', opts.sourceId));
+  else if (opts.ilce) base.push(where('ilceler', 'array-contains', opts.ilce));
+  // Ana akış ve kategoriler yalnızca Ordu haberlerini gösterir; "Türkiye" sekmesi ulusal haberleri
+  else base.push(where('yerel', '==', !national));
+  if (opts.category && opts.category !== 'Tümü' && !national) base.push(where('category', '==', opts.category));
   base.push(orderBy('publishedAt', 'desc'));
   const size = opts.limit ?? PAGE;
   const out: Article[] = [];
@@ -210,6 +218,9 @@ export function todayLabel(): string {
 /** Kaynak kısaltması: adların çoğu "Ordu" ile başladığından ikinci kelimenin harfini öne alır (Ordu Gazete → G, OrduAjans → A) */
 export function initials(name: string): string {
   const rest = name.replace(/^Ordu\s*/i, '').trim();
+  // Birden fazla kelimeli adlarda iki harf (Ünye Net Haber → ÜN, Ünye Medya → ÜM): aynı ilçedeki kaynaklar ayırt edilsin
+  const words = rest.split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0].charAt(0) + words[1].charAt(0)).toLocaleUpperCase('tr-TR');
   if (rest.length >= 3) return rest.charAt(0).toLocaleUpperCase('tr-TR');
   return name.charAt(0).toLocaleUpperCase('tr-TR');
 }
