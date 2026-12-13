@@ -27,6 +27,10 @@ const openArticleFrom = (data?: Record<string, unknown>) => {
     router.push('/yonetim/kaynaklar');
     return;
   }
+  if (data?.type === 'tip') {
+    router.push('/yonetim/ihbarlar');
+    return;
+  }
   const id = typeof data?.articleId === 'string' ? data.articleId : undefined;
   if (id) router.push({ pathname: '/haber/[id]', params: { id } });
 };

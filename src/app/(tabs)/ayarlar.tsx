@@ -113,6 +113,11 @@ export default function SettingsScreen() {
         </Card>
       )}
 
+      <Label>Katkı</Label>
+      <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
+        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} last />
+      </View>
+
       {account?.isAdmin && (
         <>
           <Label>Yönetim</Label>

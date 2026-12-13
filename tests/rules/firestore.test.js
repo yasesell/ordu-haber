@@ -28,6 +28,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'config/notify'), { autoEnabled: true });
     await setDoc(doc(db, 'auditLog/x'), { action: 'source.add' });
     await setDoc(doc(db, 'services/today'), { kesintiler: [] });
+    await setDoc(doc(db, 'tips/t1'), { uid: 'ali', title: 'İhbar', status: 'pending' });
   });
 });
 
@@ -73,4 +74,10 @@ test('yönetici listesi ve sunucu koleksiyonları kapalı', async () => {
 test('bugün kartları herkese açık, yazma kapalı', async () => {
   await assertSucceeds(getDoc(doc(anon(), 'services/today')));
   await assertFails(setDoc(doc(user('yonetici'), 'services/today'), { kesintiler: [] }));
+});
+
+test('okur ihbarları uygulamadan okunamaz ve yazılamaz (yalnızca sunucu)', async () => {
+  await assertFails(getDoc(doc(user('ali'), 'tips/t1')));
+  await assertFails(getDoc(doc(user('yonetici'), 'tips/t1')));
+  await assertFails(setDoc(doc(user('ali'), 'tips/t2'), { uid: 'ali', title: 'x' }));
 });

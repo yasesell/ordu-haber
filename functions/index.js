@@ -250,6 +250,7 @@ async function alertBrokenSources() {
   const limit = Date.now() - 6 * 3_600_000;
   const snap = await db.collection('sources').where('active', '==', true).get();
   const broken = snap.docs.filter((d) => {
+    if (d.get('kind') === 'internal') return false;
     const ok = d.get('lastOkAt')?.toMillis() ?? d.get('createdAt')?.toMillis() ?? 0;
     return d.get('lastError') && ok < limit && !d.get('failAlertAt');
   });
@@ -291,7 +292,8 @@ async function runFetch({ force = false, all = false, source } = {}) {
   } else {
     docs = (all ? await col.get() : await col.where('active', '==', true).get()).docs;
   }
-  const todo = docs.filter((d) => force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS);
+  // "okur" gibi iç kaynakların RSS'i yoktur
+  const todo = docs.filter((d) => d.get('kind') !== 'internal' && (force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS));
   const fresh = [];
   const results = await Promise.all(todo.map((d) => fetchSource(d, fresh)));
   try {
@@ -887,7 +889,7 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
  * önizleme (WhatsApp/Facebook kartı için og: etiketleri), kaynağa bağlantı ve Play bağlantısı gösterir.
  */
 export const share = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
-  const id = String(req.path.split('/').filter(Boolean).pop() ?? '').replace(/[^a-f0-9]/gi, '').slice(0, 40);
+  const id = String(req.path.split('/').filter(Boolean).pop() ?? '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40);
   const snap = id ? await db.collection('articles').doc(id).get() : null;
   const a = snap?.exists && snap.get('visible') ? snap.data() : null;
   const src = a ? (await db.collection('sources').doc(a.sourceId).get()).data() : null;
@@ -915,8 +917,10 @@ p{color:var(--soft)}.muted{color:var(--muted);font-size:14px}.btn{display:block;
 <body><main><header><div class="logo">OH</div><strong>Ordu Haber</strong></header>
 ${a ? `${a.imageUrl ? `<img class="hero" src="${esc(a.imageUrl)}" alt="">` : ''}
 <h1>${esc(a.title)}</h1><p>${esc(a.summary ?? '')}</p>
-<p class="muted">${esc(src?.name ?? '')} · Haberin tamamı ve tüm hakları kaynağına aittir.</p>
-<a class="btn primary" href="${esc(a.link)}" rel="noopener">Haberin devamını ${esc(src?.name ?? 'kaynakta')} sitesinde oku</a>`
+${a.sourceId === 'okur'
+    ? '<p class="muted">Okur haberi: bir okurumuzun ihbarı, Ordu Haber editörlerince incelenip yayımlandı.</p>'
+    : `<p class="muted">${esc(src?.name ?? '')} · Haberin tamamı ve tüm hakları kaynağına aittir.</p>
+<a class="btn primary" href="${esc(a.link)}" rel="noopener">Haberin devamını ${esc(src?.name ?? 'kaynakta')} sitesinde oku</a>`}`
     : '<h1>Haber bulunamadı</h1><p>Bu haber kaldırılmış ya da süresi dolmuş olabilir.</p>'}
 <a class="btn ghost" href="${PLAY_URL}">Ordu Haber uygulamasını indir</a>
 </main></body></html>`);
@@ -945,6 +949,132 @@ export const widgetFeed = onRequest({ memory: '256MiB', maxInstances: 3 }, async
   res.json({
     items: snap.docs.map((d) => ({ id: d.id, title: d.get('title'), source: names[d.get('sourceId')] ?? '', ago: agoTr(d.get('publishedAt').toMillis()) })),
   });
+});
+
+// ---------------------------------------------------------------- okur ihbarı
+
+const TIP_SOURCE = 'okur';
+const tipText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** Okur haber ihbarı gönderir. Giriş gerekir; günde en fazla 3 ihbar; fotoğraf en fazla ~600 KB (JPEG, base64). */
+export const submitTip = onCall({ ...callOpts, memory: '512MiB' }, async (req) => {
+  if (!req.auth) throw new HttpsError('unauthenticated', 'İhbar göndermek için giriş yapmalısın');
+  const uid = req.auth.uid;
+  const title = tipText(req.data?.title, 120);
+  const body = tipText(req.data?.body, 2000);
+  const ilce = DISTRICTS[req.data?.ilce] ? req.data.ilce : null;
+  const photo = typeof req.data?.photo === 'string' ? req.data.photo : null;
+  if (title.length < 8) throw new HttpsError('invalid-argument', 'Başlık en az 8 karakter olmalı');
+  if (body.length < 30) throw new HttpsError('invalid-argument', 'Açıklama en az 30 karakter olmalı');
+  if (!req.data?.consent) throw new HttpsError('failed-precondition', 'Yayın iznini onaylamalısın');
+  if (photo && (photo.length > 820_000 || !/^[A-Za-z0-9+/=]+$/.test(photo.slice(0, 2000)))) throw new HttpsError('invalid-argument', 'Fotoğraf çok büyük ya da geçersiz');
+  const dayAgo = Timestamp.fromMillis(Date.now() - 86_400_000);
+  const recent = await db.collection('tips').where('uid', '==', uid).where('createdAt', '>', dayAgo).count().get();
+  if (recent.data().count >= 3) throw new HttpsError('resource-exhausted', 'Bugün en fazla 3 ihbar gönderebilirsin');
+  const ref = await db.collection('tips').add({
+    uid,
+    email: req.auth.token.email ?? null,
+    name: req.auth.token.name ?? null,
+    title,
+    body,
+    ilce,
+    photo,
+    status: 'pending',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  try {
+    await getMessaging().send({
+      topic: ADMIN_TOPIC,
+      notification: { title: 'Yeni okur ihbarı', body: title },
+      data: { type: 'tip', tipId: ref.id },
+      android: { notification: { color: '#6B21A8' } },
+    });
+  } catch (e) {
+    logger.warn('İhbar bildirimi gönderilemedi', e);
+  }
+  return { ok: true };
+});
+
+/** Yönetim: ihbar listesi (fotoğraf yerine fotoğraf adresi döner) */
+export const adminTips = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const status = ['pending', 'approved', 'rejected'].includes(req.data?.status) ? req.data.status : 'pending';
+  const snap = await db.collection('tips').where('status', '==', status).orderBy('createdAt', 'desc').limit(50).get();
+  return snap.docs.map((d) => ({
+    id: d.id,
+    title: d.get('title'),
+    body: d.get('body'),
+    ilce: d.get('ilce'),
+    email: d.get('email'),
+    name: d.get('name'),
+    photo_url: d.get('photo') ? `https://orduhaber-99edd.web.app/api/ihbar-foto/${d.id}` : null,
+    status: d.get('status'),
+    article_id: d.get('articleId') ?? null,
+    created_at: d.get('createdAt')?.toDate().toISOString() ?? null,
+  }));
+});
+
+/** Yönetim: ihbarı onayla (düzenlenmiş başlık/metin/kategoriyle "Okur haberi" olarak yayımla) ya da reddet */
+export const adminReviewTip = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const { id, approve } = req.data ?? {};
+  const ref = db.collection('tips').doc(String(id));
+  const tip = await ref.get();
+  if (!tip.exists) throw new HttpsError('not-found', 'İhbar bulunamadı');
+  if (tip.get('status') !== 'pending') throw new HttpsError('failed-precondition', 'Bu ihbar zaten incelendi');
+  if (!approve) {
+    await ref.update({ status: 'rejected', reviewedBy: req.auth.uid, reviewedAt: FieldValue.serverTimestamp() });
+    await audit(req, 'tip.reject', ref.id, { title: tip.get('title') });
+    return { ok: true };
+  }
+  const title = tipText(req.data?.title ?? tip.get('title'), 200);
+  const body = tipText(req.data?.body ?? tip.get('body'), 2000);
+  const category = CATS.includes(req.data?.category) ? req.data.category : classify({ title, summary: body });
+  const ilce = DISTRICTS[req.data?.ilce] ? req.data.ilce : tip.get('ilce');
+  const src = db.collection('sources').doc(TIP_SOURCE);
+  if (!(await src.get()).exists) {
+    await src.set({ name: 'Okur Haberi', siteUrl: 'https://orduhaber-99edd.web.app', feedUrl: 'https://orduhaber-99edd.web.app', color: '#6B21A8', sort: 5, active: true, kind: 'internal', ilce: null, articleCount: 0, todayCount: 0, createdAt: FieldValue.serverTimestamp() });
+  }
+  const article = db.collection('articles').doc(`okur${ref.id}`.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24));
+  const now = Timestamp.now();
+  await article.set({
+    sourceId: TIP_SOURCE,
+    guid: `tip:${ref.id}`,
+    title,
+    summary: body,
+    link: `https://orduhaber-99edd.web.app/h/${article.id}`,
+    imageUrl: tip.get('photo') ? `https://orduhaber-99edd.web.app/api/ihbar-foto/${ref.id}` : null,
+    category,
+    labels: ['Okur haberi'],
+    author: null,
+    ilceler: ilce ? [ilce] : [],
+    yerel: true,
+    publishedAt: now,
+    hidden: false,
+    pinned: false,
+    pinnedAt: null,
+    visible: true,
+    manual: { title: true, category: true },
+    createdAt: now,
+  });
+  await ref.update({ status: 'approved', articleId: article.id, reviewedBy: req.auth.uid, reviewedAt: FieldValue.serverTimestamp() });
+  await audit(req, 'tip.approve', article.id, { title });
+  return { ok: true, articleId: article.id };
+});
+
+/** /api/ihbar-foto/<id> — ihbar fotoğrafı (yalnızca onaylanmış ihbarlar herkese; bekleyenler yöneticiler için uygulamada) */
+export const tipPhoto = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
+  const id = String(req.path.split('/').filter(Boolean).pop() ?? '').replace(/[^A-Za-z0-9]/g, '');
+  const snap = id ? await db.collection('tips').doc(id).get() : null;
+  const photo = snap?.exists ? snap.get('photo') : null;
+  if (!photo || snap.get('status') === 'rejected') {
+    res.status(404).send('Bulunamadı');
+    return;
+  }
+  // Bekleyen ihbarın fotoğrafı tahmin edilemez kimliğiyle yalnızca panelde görünür; önbelleğe alınmaz
+  res.set('Cache-Control', snap.get('status') === 'approved' ? 'public, max-age=86400' : 'private, no-store');
+  res.set('Content-Type', 'image/jpeg');
+  res.send(Buffer.from(photo, 'base64'));
 });
 
 // ---------------------------------------------------------------- tetikleyiciler

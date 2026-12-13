@@ -141,6 +141,7 @@ function Dashboard() {
 
       <SectionLabel>Yönet</SectionLabel>
       <Card>
+        <ListRow icon="megaphone-outline" label="Okur ihbarları" onPress={() => router.push('/yonetim/ihbarlar')} />
         {full && <ListRow icon="albums-outline" label="Kaynaklar" value={stats ? String(stats.sources_active) : undefined} onPress={() => router.push('/yonetim/kaynaklar')} />}
         <ListRow
           icon="newspaper-outline"

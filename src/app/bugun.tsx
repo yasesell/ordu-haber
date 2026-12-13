@@ -205,6 +205,18 @@ export default function TodayScreen() {
         <Text style={[styles.note, { color: colors.muted }]}>
           Kesinti duyuruları yerel haber sitelerinden derlenir; kesin bilgi için kurumların resmi sayfalarına bak.
         </Text>
+
+        <SectionLabel>Haberin mi var?</SectionLabel>
+        <Card>
+          <Pressable onPress={() => router.push('/ihbar')} style={styles.link} accessibilityRole="button">
+            <Ionicons name="megaphone-outline" size={20} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>Haber ihbar et</Text>
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>Gördüğünü fotoğrafla gönder; editörler inceleyip yayımlar</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+        </Card>
       </ScrollView>
     </View>
   );

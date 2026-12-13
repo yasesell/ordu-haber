@@ -189,3 +189,21 @@ export const insights = () => call<Insights>('adminInsights');
 
 export type AuditEntry = { id: string; email: string | null; action: string; target: string | null; detail: Record<string, unknown>; at: string | null };
 export const auditLog = () => call<AuditEntry[]>('adminAuditLog');
+
+// ---------------------------------------------------------------- okur ihbarları
+
+export type Tip = {
+  id: string;
+  title: string;
+  body: string;
+  ilce: string | null;
+  email: string | null;
+  name: string | null;
+  photo_url: string | null;
+  status: 'pending' | 'approved' | 'rejected';
+  article_id: string | null;
+  created_at: string | null;
+};
+export const tips = (status: Tip['status']) => call<Tip[]>('adminTips', { status });
+export const reviewTip = (id: string, approve: boolean, edit: { title: string; body: string; category: string; ilce: string | null }) =>
+  call<{ ok: boolean; articleId?: string }>('adminReviewTip', { id, approve, ...edit });

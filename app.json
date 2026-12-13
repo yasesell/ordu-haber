@@ -121,6 +121,14 @@
             }
           ]
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Haber ihbarına fotoğraf eklemek için galerine erişilir.",
+          "cameraPermission": "Haber ihbarı için fotoğraf çekmek amacıyla kamera kullanılır.",
+          "microphonePermission": false
+        }
       ]
     ],
     "experiments": {

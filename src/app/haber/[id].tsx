@@ -101,6 +101,12 @@ export default function ArticleScreen() {
             </Text>
           ) : null}
 
+          {a.source_id === 'okur' ? (
+            <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+              Okur haberi: bir okurumuzun ihbarı, Ordu Haber editörlerince incelenip yayımlandı.
+            </Text>
+          ) : (
+            <>
           <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
             Bu bir özettir. Haberin tamamı ve tüm hakları {source?.name ?? 'kaynak siteye'} aittir.
           </Text>
@@ -114,6 +120,8 @@ export default function ArticleScreen() {
             </View>
             <Ionicons name="open-outline" size={20} color={colors.accent} />
           </Pressable>
+            </>
+          )}
         </View>
 
         {similarTo(a.id).length > 0 && (

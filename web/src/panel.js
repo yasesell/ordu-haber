@@ -11,6 +11,7 @@ const isAdmin = () => S.role === 'admin';
 const VIEWS = [
   { id: 'ozet', label: 'Özet' },
   { id: 'haberler', label: 'Haberler' },
+  { id: 'ihbarlar', label: 'Okur ihbarları' },
   { id: 'kaynaklar', label: 'Kaynaklar', admin: true },
   { id: 'bildirim', label: 'Bildirim gönder', admin: true },
   { id: 'otomatik', label: 'Otomatik bildirim', admin: true },
@@ -84,7 +85,7 @@ function go(view) {
   S.view = v.id;
   renderNav();
   main().innerHTML = '<p class="muted">Yükleniyor…</p>';
-  ({ ozet, haberler, kaynaklar, bildirim, otomatik, gecmis, hareketler, yoneticiler })[v.id]().catch((e) => {
+  ({ ozet, haberler, ihbarlar, kaynaklar, bildirim, otomatik, gecmis, hareketler, yoneticiler })[v.id]().catch((e) => {
     main().innerHTML = `<p class="bad">${esc(errText(e))}</p>`;
   });
 }
@@ -363,4 +364,36 @@ async function yoneticiler() {
     const f = Object.fromEntries(new FormData(e.target));
     if (await act(() => call('adminAddAdmin', f), 'Yetki verildi')) yoneticiler();
   };
+}
+
+// ---------------------------------------------------------------- okur ihbarları
+let tipStatus = 'pending';
+async function ihbarlar() {
+  const list = await call('adminTips', { status: tipStatus });
+  const tab = (v, l) => `<button class="chip${tipStatus === v ? ' on' : ''}" data-st="${v}">${l}</button>`;
+  main().innerHTML = `<div class="chips">${tab('pending', 'Bekleyen')}${tab('approved', 'Yayımlanan')}${tab('rejected', 'Reddedilen')}</div>
+    ${list.length ? '' : '<p class="muted">İhbar yok.</p>'}
+    ${list
+      .map(
+        (t, i) => `<div class="card" data-i="${i}"><div class="meta">${t.created_at ? timeAgo(t.created_at) : ''} · ${esc(DISTRICTS[t.ilce] ?? 'ilçe yok')} · ${esc(t.name ?? '')} ${esc(t.email ?? '')}</div>
+      ${t.photo_url ? `<img src="${esc(t.photo_url)}" style="max-width:100%;max-height:360px;border-radius:12px;margin:8px 0" alt="">` : ''}
+      ${t.status === 'pending'
+        ? `<div class="form"><label>Başlık<input data-f="title" value="${esc(t.title)}"></label><label>Metin<textarea data-f="body" rows="5">${esc(t.body)}</textarea></label>
+          <label>Kategori<select data-f="category">${CATEGORIES.map((c) => `<option>${c}</option>`).join('')}</select></label>
+          <p class="muted">Yayımlamadan önce doğrula: kişisel bilgi, iftira ya da başkasına ait fotoğraf içermesin.</p>
+          <button class="btn" data-a="no">Reddet</button> <button class="btn primary" data-a="yes">Yayımla</button></div>`
+        : `<h3>${esc(t.title)}</h3><p>${esc(t.body)}</p>${t.article_id ? `<a href="/h/${esc(t.article_id)}" target="_blank">Yayındaki haber</a>` : ''}`}</div>`,
+      )
+      .join('')}`;
+  main().querySelectorAll('[data-st]').forEach((b) => (b.onclick = () => ((tipStatus = b.dataset.st), ihbarlar())));
+  main().querySelectorAll('.card[data-i]').forEach((card) => {
+    const t = list[Number(card.dataset.i)];
+    card.querySelectorAll('button[data-a]').forEach((b) => {
+      b.onclick = async () => {
+        const f = (k) => card.querySelector(`[data-f="${k}"]`)?.value;
+        const approve = b.dataset.a === 'yes';
+        if (await act(() => call('adminReviewTip', { id: t.id, approve, title: f('title'), body: f('body'), category: f('category'), ilce: t.ilce }), approve ? 'Okur haberi yayımlandı' : 'Reddedildi')) ihbarlar();
+      };
+    });
+  });
 }
