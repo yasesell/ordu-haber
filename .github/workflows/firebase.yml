@@ -1,7 +1,7 @@
 name: Firebase yayını
 
 # Cloud Functions, Firestore kuralları/indeksleri ve web sayfalarını (gizlilik, hesap silme) yükler.
-# Not: projede Service Usage API açık olmalı; github-deploy hesabında serviceUsageAdmin rolü var (scripts/gcp-setup.sh).
+# Not: Google Cloud ön koşulları (API, rol, servis ajanı) scripts/gcp-setup.sh ile kurulur.
 # Google'a anahtarsız bağlanır (Workload Identity Federation): yalnızca bu depo, github-deploy hesabıyla.
 on:
   push:
