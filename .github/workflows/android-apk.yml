@@ -13,6 +13,8 @@ on:
       - '.github/workflows/audit.yml'
       - '.github/workflows/maintenance.yml'
       - '.github/workflows/infra.yml'
+      - '.github/workflows/ios-firebase.yml'
+      - 'GoogleService-Info.plist'
       - 'functions/**'
       - 'tests/**'
       - 'hosting/**'

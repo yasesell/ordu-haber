@@ -1,0 +1,46 @@
+name: iOS Firebase kaydı
+# Firebase projesine iOS uygulamasını (com.orduhaber.app) kaydeder ve GoogleService-Info.plist dosyasını depoya ekler.
+# Dosya gizli değildir (Android'deki google-services.json gibi). Tekrar çalıştırmak güvenlidir.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+env:
+  PROJECT: orduhaber-99edd
+  BUNDLE: com.orduhaber.app
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Kaydet ve yapılandırmayı al
+        run: |
+          T=$(gcloud auth print-access-token)
+          B=https://firebase.googleapis.com/v1beta1/projects/$PROJECT
+          H=(-H "Authorization: Bearer $T" -H "X-Goog-User-Project: $PROJECT")
+          APP=$(curl -sf "${H[@]}" "$B/iosApps" | jq -r --arg b "$BUNDLE" '.apps[]?|select(.bundleId==$b)|.appId' | head -1)
+          if [ -z "$APP" ]; then
+            OP=$(curl -sf "${H[@]}" -H "Content-Type: application/json" -X POST "$B/iosApps" -d "{\"bundleId\":\"$BUNDLE\",\"displayName\":\"Ordu Haber iOS\"}" | jq -r .name)
+            for i in $(seq 1 30); do
+              R=$(curl -sf "${H[@]}" "https://firebase.googleapis.com/v1beta1/$OP")
+              [ "$(echo "$R" | jq -r .done)" = "true" ] && break; sleep 4
+            done
+            APP=$(echo "$R" | jq -r .response.appId)
+            echo "SONUC iOS uygulaması oluşturuldu: $APP"
+          else
+            echo "SONUC iOS uygulaması zaten var: $APP"
+          fi
+          curl -sf "${H[@]}" "$B/iosApps/$APP/config" | jq -r .configFileContents | base64 -d > GoogleService-Info.plist
+          grep -A1 -E "BUNDLE_ID|REVERSED_CLIENT_ID|GOOGLE_APP_ID" GoogleService-Info.plist
+      - name: Depoya ekle
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add GoogleService-Info.plist
+          git diff --cached --quiet && echo "Değişiklik yok" || { git commit -m "iOS: GoogleService-Info.plist"; git push; }
