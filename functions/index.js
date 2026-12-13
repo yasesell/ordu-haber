@@ -22,6 +22,7 @@ import { inQuiet, istParts, matchRule } from './notify-rules.js';
 import { DISTRICTS, locality } from './locality.js';
 import { breakingCondition, GENERAL_TOPIC, LEGACY_TOPIC } from './topics.js';
 import { mergeServices } from './services.js';
+import { LEAGUES, parseGroups, parseStandings, prettyTeam } from './sports.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -924,6 +925,50 @@ ${a.sourceId === 'okur'
     : '<h1>Haber bulunamadı</h1><p>Bu haber kaldırılmış ya da süresi dolmuş olabilir.</p>'}
 <a class="btn ghost" href="${PLAY_URL}">Ordu Haber uygulamasını indir</a>
 </main></body></html>`);
+});
+
+// ---------------------------------------------------------------- yerel spor (TFF puan durumları)
+
+async function fetchTff(pageId, groupId) {
+  const url = `https://www.tff.org/Default.aspx?pageID=${pageId}${groupId ? `&grupID=${groupId}` : ''}`;
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 20_000);
+  try {
+    const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: ctrl.signal });
+    if (!res.ok) throw new Error(`TFF HTTP ${res.status}`);
+    return new TextDecoder('windows-1254').decode(await res.arrayBuffer());
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/** Ordu takımlarının bulunduğu grupların puan durumlarını "services/spor" belgesine yazar */
+export async function updateSports() {
+  const leagues = [];
+  for (const lg of LEAGUES) {
+    const first = await fetchTff(lg.pageId);
+    const groups = parseGroups(first, lg.pageId);
+    const pages = groups.length ? groups : [{ id: null, name: '' }];
+    for (const g of pages) {
+      const html = g.id ? await fetchTff(lg.pageId, g.id) : first;
+      const rows = parseStandings(html);
+      if (!rows.some((r) => r.ordu)) continue;
+      leagues.push({
+        id: `${lg.id}-${g.id ?? 'tek'}`,
+        name: lg.name,
+        group: g.name,
+        source: `https://www.tff.org/Default.aspx?pageID=${lg.pageId}${g.id ? `&grupID=${g.id}` : ''}`,
+        rows: rows.map((r) => ({ ...r, team: prettyTeam(r.team) })),
+      });
+    }
+  }
+  if (leagues.length) await db.collection('services').doc('spor').set({ leagues, updatedAt: FieldValue.serverTimestamp() });
+  return leagues.length;
+}
+
+export const fetchSports = onSchedule({ schedule: 'every 3 hours', timeZone: 'Europe/Istanbul', timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  const n = await updateSports();
+  logger.info('Spor puan durumları güncellendi', { groups: n });
 });
 
 // ---------------------------------------------------------------- ana ekran widget'ı

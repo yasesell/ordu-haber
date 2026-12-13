@@ -97,3 +97,4 @@ jobs:
         run: node seed.mjs
       - name: İlk RSS okumasını başlat
         run: gcloud scheduler jobs run firebase-schedule-fetchFeeds-europe-west3 --location europe-west3 --project "$PROJECT" || true
+          gcloud scheduler jobs run firebase-schedule-fetchSports-europe-west3 --location europe-west3 --project "$PROJECT" || true

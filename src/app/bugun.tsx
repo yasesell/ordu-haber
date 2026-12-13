@@ -206,6 +206,18 @@ export default function TodayScreen() {
           Kesinti duyuruları yerel haber sitelerinden derlenir; kesin bilgi için kurumların resmi sayfalarına bak.
         </Text>
 
+        <SectionLabel>Spor</SectionLabel>
+        <Card>
+          <Pressable onPress={() => router.push('/spor')} style={styles.link} accessibilityRole="button">
+            <Ionicons name="football-outline" size={20} color={colors.accent} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: colors.text, fontSize: 15, fontWeight: '700' }}>Puan durumu</Text>
+              <Text style={{ color: colors.muted, fontSize: 12.5 }}>52 Orduspor, Orduspor 1967, Fatsa Belediyespor · TFF</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </Pressable>
+        </Card>
+
         <SectionLabel>Haberin mi var?</SectionLabel>
         <Card>
           <Pressable onPress={() => router.push('/ihbar')} style={styles.link} accessibilityRole="button">

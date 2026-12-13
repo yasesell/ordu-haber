@@ -130,3 +130,15 @@ export function weatherInfo(code: number): { icon: 'sunny-outline' | 'partly-sun
   if (code >= 51) return { icon: 'rainy-outline', text: code >= 80 ? 'Sağanak' : 'Yağmurlu' };
   return { icon: 'cloud-outline', text: 'Bulutlu' };
 }
+
+export type StandingRow = { pos: number; team: string; o: number; g: number; b: number; m: number; a: number; y: number; av: number; p: number; ordu: boolean };
+export type League = { id: string; name: string; group: string; source: string; rows: StandingRow[] };
+
+/** Ordu takımlarının TFF puan durumları (sunucu 3 saatte bir tff.org'dan günceller) */
+export function fetchSports(): Promise<{ leagues: League[]; updatedAt: string | null }> {
+  return cached('spor', 15 * 60_000, async () => {
+    const d = await getDoc(doc(db(), 'services', 'spor'));
+    const x = (d.data() ?? {}) as { leagues?: League[]; updatedAt?: { toDate?: () => Date } };
+    return { leagues: x.leagues ?? [], updatedAt: x.updatedAt?.toDate?.().toISOString() ?? null };
+  });
+}
