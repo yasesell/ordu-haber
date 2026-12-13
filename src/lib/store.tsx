@@ -1,7 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { Session } from '@supabase/supabase-js';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import * as Linking from 'expo-linking';
+import { Alert, useColorScheme } from 'react-native';
 import type { Article } from './news';
 import { supabase } from './supabase';
 import { dark, light, type Colors } from './theme';
@@ -91,6 +92,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setAuthReady(true));
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
+  }, []);
+
+  // E-postadaki giriş bağlantısı uygulamayı açarsa (orduhaber://giris#access_token=...) oturumu kur
+  useEffect(() => {
+    const handle = async (url: string | null) => {
+      if (!url || !/access_token|refresh_token|[?&#]code=|error_description/.test(url)) return;
+      const params = new URLSearchParams(url.replace(/^[^?#]*[?#]/, '').replace('#', '&'));
+      const err = params.get('error_description');
+      if (err) {
+        Alert.alert('Bağlantı geçersiz', 'Bağlantının süresi dolmuş ya da daha önce kullanılmış. Uygulamadan yeni kod iste.');
+        return;
+      }
+      const access_token = params.get('access_token');
+      const refresh_token = params.get('refresh_token');
+      const code = params.get('code');
+      const { error } = access_token && refresh_token
+        ? await supabase.auth.setSession({ access_token, refresh_token })
+        : code
+          ? await supabase.auth.exchangeCodeForSession(code)
+          : { error: null };
+      if (error) Alert.alert('Giriş yapılamadı', 'Uygulamadan yeni kod isteyip tekrar dene.');
+    };
+    Linking.getInitialURL().then(handle).catch(() => undefined);
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    return () => sub.remove();
   }, []);
 
   const loadAccount = useCallback(async (s: Session) => {

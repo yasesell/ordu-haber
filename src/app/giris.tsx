@@ -26,6 +26,16 @@ export default function LoginScreen() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
+  // E-postadaki bağlantıya dokunulup giriş tamamlanırsa bu ekranda bekletme
+  useEffect(() => {
+    // Kodla girişte (busy) yönlendirmeyi verify() yapar; burada yalnızca bağlantıyla giriş kapatılır
+    if (account && step !== 'name' && !busy) {
+      if (router.canGoBack()) router.back();
+      else router.replace('/ayarlar');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account?.id]);
+
   const mail = email.trim().toLowerCase();
   const emailOk = /^\S+@\S+\.\S+$/.test(mail);
   const done = () => (router.canGoBack() ? router.back() : router.replace('/ayarlar'));
@@ -44,7 +54,7 @@ export default function LoginScreen() {
 
   const sendCode = () =>
     run(async () => {
-      const { error: e } = await supabase.auth.signInWithOtp({ email: mail, options: { shouldCreateUser: true } });
+      const { error: e } = await supabase.auth.signInWithOtp({ email: mail, options: { shouldCreateUser: true, emailRedirectTo: 'orduhaber://giris' } });
       if (e) throw e;
       setStep('code');
       setCode('');
@@ -107,7 +117,7 @@ export default function LoginScreen() {
           {step === 'code' && (
             <>
               <Text style={{ color: colors.textSoft, fontSize: 15.5, lineHeight: 22, marginTop: 8, marginBottom: 26 }}>
-                {mail} adresine gelen 6 haneli kodu yaz. Birkaç dakikada gelmezse spam klasörüne bak.
+                {mail} adresine gelen 6 haneli kodu yaz ya da e-postadaki bağlantıya bu telefonda dokun. Birkaç dakikada gelmezse spam klasörüne bak.
               </Text>
               <Field
                 label="Giriş kodu"
