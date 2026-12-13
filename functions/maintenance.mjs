@@ -3,6 +3,7 @@
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { classify } from './category.js';
+import { locality } from './locality.js';
 
 initializeApp({ projectId: 'orduhaber-99edd' });
 const db = getFirestore('haber');
@@ -29,6 +30,39 @@ if (task === 'recategorize') {
   await batch.commit();
   console.log(`${snap.size} haberden ${n} tanesinin kategorisi değişti`);
   for (const [k, v] of Object.entries(moves).sort((x, y) => y[1] - x[1])) console.log(`  ${k}: ${v}`);
+} else if (task === 'locality') {
+  // Kaynaklara ilçe yaz, sonra tüm haberlerin ilçe ve yerel/ulusal etiketini hesapla
+  const SOURCE_DISTRICT = { unyenet: 'unye', unyegundem: 'unye', unyemedya: 'unye', unyehaber: 'unye', unyesosyal: 'unye', fatsasoz: 'fatsa', fatsagunes: 'fatsa' };
+  const sources = await db.collection('sources').get();
+  const srcIlce = {};
+  for (const d of sources.docs) {
+    srcIlce[d.id] = d.get('ilce') ?? SOURCE_DISTRICT[d.id] ?? null;
+    if (d.get('ilce') === undefined) await d.ref.update({ ilce: srcIlce[d.id] });
+  }
+  const snap = await db.collection('articles').get();
+  let batch = db.batch();
+  let n = 0;
+  const stats = { yerel: 0, ulusal: 0, ilceli: 0 };
+  const byIlce = {};
+  for (const d of snap.docs) {
+    const a = d.data();
+    const loc = locality({ title: a.title, summary: a.summary ?? '', labels: a.labels ?? [], sourceDistrict: srcIlce[a.sourceId] });
+    stats[loc.yerel ? 'yerel' : 'ulusal']++;
+    if (loc.ilceler.length) stats.ilceli++;
+    for (const i of loc.ilceler) byIlce[i] = (byIlce[i] ?? 0) + 1;
+    if (JSON.stringify(a.ilceler ?? null) === JSON.stringify(loc.ilceler) && a.yerel === loc.yerel) continue;
+    batch.update(d.ref, loc);
+    if (++n % 400 === 0) {
+      await batch.commit();
+      batch = db.batch();
+    }
+  }
+  await batch.commit();
+  console.log(`${snap.size} haber; ${n} güncellendi`, stats);
+  console.log('İlçelere göre:', byIlce);
+  const ulusal = snap.docs.filter((d) => !locality({ title: d.get('title'), summary: d.get('summary') ?? '', labels: d.get('labels') ?? [], sourceDistrict: srcIlce[d.get('sourceId')] }).yerel);
+  console.log('Ulusal sayılan örnekler:');
+  for (const d of ulusal.slice(0, 15)) console.log(`  [${d.get('sourceId')}] ${d.get('title').slice(0, 90)}`);
 } else {
   console.error('Bilinmeyen iş:', task);
   process.exit(1);

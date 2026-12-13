@@ -19,6 +19,7 @@ import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
 import { CATEGORIES, classify } from './category.js';
 import { inQuiet, istParts, matchRule } from './notify-rules.js';
+import { DISTRICTS, locality } from './locality.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -146,7 +147,7 @@ async function fetchText(url) {
 }
 
 /** RSS/Atom → haber satırları. Telif nedeniyle yalnızca başlık, kısa özet, görsel ve bağlantı saklanır. */
-function parseFeed(xml, sourceId, base) {
+function parseFeed(xml, sourceId, base, sourceDistrict = null) {
   if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error('RSS değil');
   const doc = parser.parse(xml);
   const raw = doc?.rss?.channel?.item ?? doc?.['rdf:RDF']?.item ?? doc?.feed?.entry ?? [];
@@ -174,6 +175,7 @@ function parseFeed(xml, sourceId, base) {
       imageUrl: pickImage(it, html, base),
       category: classify({ labels, title, summary, link: linkAbs }),
       labels: labels.slice(0, 5).map((l) => stripHtml(l).slice(0, 40)),
+      ...locality({ title, summary, labels, sourceDistrict }),
       author: stripHtml(txt(it['dc:creator']) || txt(it.author?.name) || txt(it.author)).slice(0, 120) || null,
       publishedAt: Timestamp.fromDate(parseDate(txt(it.pubDate) || txt(it['dc:date']) || txt(it.published) || txt(it.updated))),
     });
@@ -190,13 +192,13 @@ async function commitInChunks(ops) {
 }
 
 /** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna, ilk yayın tarihine ve elle düzeltilen alanlara dokunmaz. */
-const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible', 'labels'];
+const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible', 'labels', 'ilceler', 'yerel'];
 async function fetchSource(sourceDoc, fresh = []) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
   try {
     const minTime = Date.now() - KEEP_DAYS * 86_400_000;
-    const rows = parseFeed(await fetchText(s.feedUrl), sourceDoc.id, s.siteUrl).filter((r) => r.publishedAt.toMillis() >= minTime);
+    const rows = parseFeed(await fetchText(s.feedUrl), sourceDoc.id, s.siteUrl, s.ilce ?? null).filter((r) => r.publishedAt.toMillis() >= minTime);
     let added = 0;
     let changed = 0;
     if (rows.length) {
@@ -796,7 +798,8 @@ function cleanSource(d) {
   if (name.length < 2 || name.length > 60) throw new HttpsError('invalid-argument', 'Kaynak adı 2–60 karakter olmalı');
   if (!/^https?:\/\/.+/.test(siteUrl) || !/^https?:\/\/.+/.test(feedUrl)) throw new HttpsError('invalid-argument', 'Adresler http(s):// ile başlamalı');
   if (!/^#[0-9A-Fa-f]{6}$/.test(color)) throw new HttpsError('invalid-argument', 'Renk #RRGGBB biçiminde olmalı');
-  return { name, siteUrl, feedUrl, color, sort, active: !!d.active };
+  const ilce = d.ilce && DISTRICTS[d.ilce] ? d.ilce : null;
+  return { name, siteUrl, feedUrl, color, sort, active: !!d.active, ilce };
 }
 
 export const adminSaveSource = onCall(callOpts, async (req) => {

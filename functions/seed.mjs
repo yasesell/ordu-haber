@@ -23,10 +23,11 @@ const SOURCES = [
 const FIRST_ADMINS = ['onurbalci52@gmail.com'];
 
 let created = 0;
+const SOURCE_DISTRICT = { unyenet: 'unye', unyegundem: 'unye', unyemedya: 'unye', unyehaber: 'unye', unyesosyal: 'unye', fatsasoz: 'fatsa', fatsagunes: 'fatsa' };
 for (const [id, name, siteUrl, feedUrl, color, sort, active] of SOURCES) {
   const ref = db.collection('sources').doc(id);
   if (!(await ref.get()).exists) {
-    await ref.set({ name, siteUrl, feedUrl, color, sort, active, articleCount: 0, todayCount: 0, latestAt: null, lastFetchedAt: null, lastOkAt: null, lastError: null, createdAt: FieldValue.serverTimestamp() });
+    await ref.set({ name, siteUrl, feedUrl, color, sort, active, ilce: SOURCE_DISTRICT[id] ?? null, articleCount: 0, todayCount: 0, latestAt: null, lastFetchedAt: null, lastOkAt: null, lastError: null, createdAt: FieldValue.serverTimestamp() });
     created++;
   }
 }
