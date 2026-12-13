@@ -21,3 +21,5 @@ jobs:
         run: python3 .github/scripts/rss-probe.py ${{ inputs.sites }}
       - if: inputs.mode == 'page'
         run: python3 .github/scripts/page-probe.py ${{ inputs.sites }}
+      - if: inputs.mode == 'tff'
+        run: python3 .github/scripts/tff-probe.py ${{ inputs.sites }}
