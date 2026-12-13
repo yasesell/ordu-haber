@@ -1,0 +1,55 @@
+rules_version = '2';
+// Ordu Haber: "haber" veritabanı erişim kuralları
+//  - Haberler herkese açık ama yalnızca görünür olanlar (visible == true); yazma yalnızca sunucudan
+//  - Kaynaklar: aktif olanlar herkese açık; ekleme/düzenleme/silme yalnızca yönetici
+//  - Kullanıcı verisi (kaydedilenler) yalnızca sahibine açık
+//  - Yönetici listeleri istemciye kapalı; işlemler Cloud Functions üzerinden
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function validSource(d) {
+      return d.keys().hasOnly(['name', 'siteUrl', 'feedUrl', 'color', 'sort', 'active', 'lastFetchedAt', 'lastOkAt', 'lastError', 'articleCount', 'todayCount', 'latestAt', 'createdAt'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 60
+        && d.siteUrl is string && d.siteUrl.matches('^https?://.+')
+        && d.feedUrl is string && d.feedUrl.matches('^https?://.+')
+        && d.color is string && d.color.matches('^#[0-9A-Fa-f]{6}$')
+        && d.sort is int && d.active is bool;
+    }
+
+    match /articles/{id} {
+      allow read: if resource.data.visible == true || isAdmin();
+      allow write: if false;
+    }
+
+    match /sources/{id} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create: if isAdmin() && validSource(request.resource.data) && id.matches('^[a-z0-9-]{2,40}$');
+      allow update: if isAdmin() && validSource(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'siteUrl', 'feedUrl', 'color', 'sort', 'active']);
+      allow delete: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+      match /bookmarks/{articleId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['article', 'createdAt'])
+          && request.resource.data.article is map;
+      }
+    }
+
+    match /admins/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

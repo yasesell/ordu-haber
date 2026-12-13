@@ -1,0 +1,40 @@
+import { getApp } from '@react-native-firebase/app';
+import { getAuth } from '@react-native-firebase/auth';
+import { getFirestore } from '@react-native-firebase/firestore';
+import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
+
+/**
+ * Firebase bağlantısı. Proje ayarları android/ios yapılandırma dosyalarından gelir
+ * (google-services.json). Veriler "haber" adlı Firestore veritabanında, sunucu kodu
+ * Frankfurt'ta (europe-west3) çalışır.
+ */
+export const DATABASE_ID = 'haber';
+export const REGION = 'europe-west3';
+
+/** Google ile giriş için web istemci kimliği (gizli değildir; google-services.json'da da var) */
+export const GOOGLE_WEB_CLIENT_ID = '673631212657-7okrjbriog6tdbm0ah62f8neffnc6bbb.apps.googleusercontent.com';
+
+export const db = () => getFirestore(getApp(), DATABASE_ID);
+export const auth = () => getAuth(getApp());
+const fns = () => getFunctions(getApp(), REGION);
+
+/** Sunucu fonksiyonu çağırır; dönen veriyi verir */
+export async function call<T = unknown>(name: string, data?: unknown, timeoutMs = 60_000): Promise<T> {
+  const fn = httpsCallable<unknown, T>(fns(), name, { timeout: timeoutMs });
+  const res = await fn(data ?? {});
+  return res.data;
+}
+
+/** Firebase hatalarını kullanıcıya gösterilecek Türkçe metne çevirir */
+export function errorText(e: unknown): string {
+  const err = e as { code?: string; message?: string };
+  const code = err?.code ?? '';
+  const msg = err?.message ?? String(e);
+  if (/network|unavailable|deadline|timeout|Failed to/i.test(code + msg)) return 'İnternet bağlantını kontrol et.';
+  if (/permission-denied|PERMISSION_DENIED/i.test(code + msg)) return msg.includes('yönetici') ? msg.replace(/^\[.*?\]\s*/, '') : 'Bu işlem için yetkin yok.';
+  if (/unauthenticated/i.test(code)) return 'Giriş yapmalısın.';
+  if (/sign_in_cancelled|canceled|cancelled/i.test(code + msg)) return '';
+  if (/DEVELOPER_ERROR/i.test(msg)) return 'Google girişi bu sürümde yapılandırılmamış. Uygulamayı güncelle.';
+  if (/failed-precondition.*index|requires an index/i.test(code + msg)) return 'Veritabanı hazırlanıyor, birkaç dakika sonra tekrar dene.';
+  return msg.replace(/^\[[\w/-]+\]\s*/, '');
+}

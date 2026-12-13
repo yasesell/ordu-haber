@@ -1,21 +1,56 @@
 import { BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold } from '@expo-google-fonts/bricolage-grotesque';
 import { Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold, Figtree_800ExtraBold } from '@expo-google-fonts/figtree';
+import { getAnalytics, logScreenView } from '@react-native-firebase/analytics';
+import { getCrashlytics, recordError } from '@react-native-firebase/crashlytics';
+import { getInitialNotification, getMessaging, onMessage, onNotificationOpenedApp, setBackgroundMessageHandler } from '@react-native-firebase/messaging';
 import { useFonts } from 'expo-font';
-import { Stack, type ErrorBoundaryProps } from 'expo-router';
+import { router, Stack, usePathname, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import React, { useEffect } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
 import { AppProvider, useApp } from '../lib/store';
 
+// Uygulama kapalıyken gelen bildirimler: sistem gösterir, burada iş yok
+setBackgroundMessageHandler(getMessaging(), async () => undefined);
+
+const openArticleFrom = (data?: Record<string, unknown>) => {
+  const id = typeof data?.articleId === 'string' ? data.articleId : undefined;
+  if (id) router.push({ pathname: '/haber/[id]', params: { id } });
+};
+
 function Root() {
   const { colors, isDark } = useApp();
+  const pathname = usePathname();
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => undefined);
   }, [colors.bg]);
+
+  // Ekran istatistiği (kullanıcı kapatmışsa Firebase göndermez)
+  useEffect(() => {
+    logScreenView(getAnalytics(), { screen_name: pathname, screen_class: pathname }).catch(() => undefined);
+  }, [pathname]);
+
+  // Bildirime dokununca ilgili haberi aç; uygulama açıkken gelirse sor
+  useEffect(() => {
+    const m = getMessaging();
+    getInitialNotification(m)
+      .then((msg) => msg && setTimeout(() => openArticleFrom(msg.data), 400))
+      .catch(() => undefined);
+    const offOpen = onNotificationOpenedApp(m, (msg) => openArticleFrom(msg.data));
+    const offMsg = onMessage(m, async (msg) => {
+      const title = msg.notification?.title ?? 'Ordu Haber';
+      const body = msg.notification?.body ?? '';
+      Alert.alert(title, body, msg.data?.articleId ? [{ text: 'Kapat', style: 'cancel' }, { text: 'Haberi aç', onPress: () => openArticleFrom(msg.data) }] : undefined);
+    });
+    return () => {
+      offOpen();
+      offMsg();
+    };
+  }, []);
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
@@ -24,6 +59,7 @@ function Root() {
         <Stack.Screen name="haber/[id]" />
         <Stack.Screen name="kaynak/[id]" />
         <Stack.Screen name="ara" options={{ animation: 'fade' }} />
+        <Stack.Screen name="giris" options={{ presentation: 'modal' }} />
       </Stack>
     </>
   );
@@ -53,6 +89,10 @@ export default function RootLayout() {
 
 /** Ekran çizilirken hata olursa uygulama kapanmak yerine hatayı gösterir */
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useEffect(() => {
+    recordError(getCrashlytics(), error, 'EkranHatasi');
+  }, [error]);
   return (
     <ScrollView style={{ flex: 1, backgroundColor: '#0F1115' }} contentContainerStyle={{ padding: 24, paddingTop: 80 }}>
       <Text style={{ color: '#F2F3F5', fontSize: 22, fontWeight: '800' }}>Bir hata oluştu</Text>

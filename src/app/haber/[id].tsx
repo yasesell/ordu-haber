@@ -9,10 +9,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, RowCard, SourceBadge } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
-import { cached, fetchArticle, fetchArticles, fullDate, readMinutes, type Article } from '../../lib/news';
+import { cached, fetchArticle, fetchArticles, fullDate, type Article } from '../../lib/news';
 import * as admin from '../../lib/admin';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 import { categoryColors } from '../../lib/theme';
 
 export default function ArticleScreen() {
@@ -53,10 +53,6 @@ export default function ArticleScreen() {
 
   const source = map[a.source_id];
   const saved = isBookmarked(a.id);
-  const summary = a.summary?.replace(/…$/, '').trim() ?? '';
-  const body = a.content?.trim() ?? '';
-  const bodyStartsWithSummary = !!summary && body.startsWith(summary.slice(0, 60));
-  const paragraphs = body.split(/\n{2,}|\n/).map((p) => p.trim()).filter(Boolean);
   const openSource = () => WebBrowser.openBrowserAsync(a.link, { toolbarColor: colors.bg, controlsColor: colors.accent }).catch(() => undefined);
   const catColor = categoryColors[a.category ?? ''] ?? colors.accent;
 
@@ -76,7 +72,6 @@ export default function ArticleScreen() {
                 <Text style={{ color: catColor, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 }}>{a.category.toLocaleUpperCase('tr-TR')}</Text>
               </View>
             ) : null}
-            <Text style={{ color: colors.muted, fontSize: 12.5 }}>{readMinutes(a)} dk okuma</Text>
           </View>
 
           <Text selectable style={{ color: colors.text, fontSize: 27 * textScale, lineHeight: 34 * textScale, fontWeight: '800', letterSpacing: -0.3 }}>
@@ -93,21 +88,19 @@ export default function ArticleScreen() {
             </Pressable>
           </View>
 
-          {summary && !bodyStartsWithSummary ? (
-            <Text selectable style={{ color: colors.text, fontSize: 18 * textScale, lineHeight: 27 * textScale, fontWeight: '600' }}>
+          {a.summary ? (
+            <Text selectable style={{ color: colors.textSoft, fontSize: 18 * textScale, lineHeight: 28 * textScale }}>
               {a.summary}
             </Text>
           ) : null}
 
-          {paragraphs.map((p, i) => (
-            <Text key={i} selectable style={{ color: colors.textSoft, fontSize: 17 * textScale, lineHeight: 27 * textScale }}>
-              {p}
-            </Text>
-          ))}
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 19 }}>
+            Bu bir özettir. Haberin tamamı ve tüm hakları {source?.name ?? 'kaynak siteye'} aittir.
+          </Text>
 
           <Pressable onPress={openSource} style={({ pressed }) => [styles.sourceCta, { backgroundColor: colors.surface, borderColor: colors.border }, pressed && { opacity: 0.8 }]}>
             <View style={{ flex: 1 }}>
-              <Text style={{ color: colors.text, fontSize: 15.5, fontWeight: '800' }}>Haberin tamamı {source?.name ?? 'kaynağında'}</Text>
+              <Text style={{ color: colors.text, fontSize: 15.5, fontWeight: '800' }}>Haberin devamını oku</Text>
               <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>
                 {a.link.replace(/^https?:\/\/(www\.)?/, '')}
               </Text>
@@ -153,12 +146,13 @@ export default function ArticleScreen() {
   );
 
   function manage(item: Article) {
-    const run = (fn: () => Promise<void>, done: string) => () =>
+    const run = (fn: () => Promise<unknown>, done: string) => () =>
       fn()
         .then(() => Alert.alert(done, 'Akışı aşağı çekip yenileyince görünür.'))
         .catch((e) => Alert.alert('Yapılamadı', errorText(e)));
     Alert.alert('Yönetici işlemleri', item.title, [
       { text: 'Manşete sabitle', onPress: run(() => admin.setPinned(item.id, true), 'Manşete sabitlendi') },
+      { text: 'Manşet + bildirim gönder', onPress: run(() => admin.setPinned(item.id, true, true), 'Manşete sabitlendi, bildirim gönderildi') },
       { text: 'Haberi gizle', style: 'destructive', onPress: run(() => admin.setHidden(item.id, true), 'Haber gizlendi') },
       { text: 'Vazgeç', style: 'cancel' },
     ]);

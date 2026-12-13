@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText } from './supabase';
+import { errorText } from './firebase';
 import { fetchArticles, fetchPinned, fetchSources, PAGE, refreshFeeds, type Article, type Source } from './news';
 
 let sourceCache: Source[] | null = null;
@@ -74,7 +74,7 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
         category: opts.category,
         sourceId: opts.sourceId,
         hidden: opts.hidden,
-        before: items[items.length - 1].published_at,
+        afterId: items[items.length - 1].id,
       });
       setItems((prev) => {
         const seen = new Set(prev.map((p) => p.id));

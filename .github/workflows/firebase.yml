@@ -1,0 +1,54 @@
+name: Firebase yayını
+
+# Cloud Functions, Firestore kuralları/indeksleri ve web sayfalarını (gizlilik, hesap silme) yükler.
+# Google'a anahtarsız bağlanır (Workload Identity Federation): yalnızca bu depo, github-deploy hesabıyla.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'functions/**'
+      - 'firestore.rules'
+      - 'firestore.indexes.json'
+      - 'firebase.json'
+      - 'hosting/**'
+      - '.github/workflows/firebase.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT: orduhaber-99edd
+  WIF_PROVIDER: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+  WIF_SA: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fonksiyon bağımlılıkları
+        working-directory: functions
+        run: npm ci
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SA }}
+          create_credentials_file: true
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Firebase'e yükle
+        run: npx -y firebase-tools@15 deploy --only firestore,functions,hosting --project "$PROJECT" --force --non-interactive
+      - name: Başlangıç verisi
+        working-directory: functions
+        run: node seed.mjs
+      - name: İlk RSS okumasını başlat
+        run: gcloud scheduler jobs run firebase-schedule-fetchFeeds-europe-west3 --location europe-west3 --project "$PROJECT" || true

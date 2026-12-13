@@ -1,10 +1,25 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Session } from '@supabase/supabase-js';
+import { getAnalytics, setAnalyticsCollectionEnabled } from '@react-native-firebase/analytics';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
+import { getCrashlytics, setCrashlyticsCollectionEnabled, setUserId } from '@react-native-firebase/crashlytics';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+} from '@react-native-firebase/firestore';
+import { getMessaging, requestPermission, subscribeToTopic, unsubscribeFromTopic, AuthorizationStatus } from '@react-native-firebase/messaging';
+import { GoogleSignin, isCancelledResponse } from '@react-native-google-signin/google-signin';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import * as Linking from 'expo-linking';
-import { Alert, useColorScheme } from 'react-native';
+import { PermissionsAndroid, Platform, useColorScheme } from 'react-native';
+import { auth, call, db, GOOGLE_WEB_CLIENT_ID } from './firebase';
 import type { Article } from './news';
-import { supabase } from './supabase';
 import { dark, light, type Colors } from './theme';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
@@ -15,12 +30,16 @@ type Persisted = {
   bookmarks: Article[];
   hidden: string[];
   read: string[];
+  /** Manşet bildirimleri: null = henüz sorulmadı */
+  notify: boolean | null;
+  analytics: boolean;
 };
 
 const KEY = 'ordu-haber:v1';
-const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [] };
+const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [], notify: null, analytics: true };
+const TOPIC = 'manset';
 
-export type Account = { id: string; email: string; name: string; isAdmin: boolean };
+export type Account = { id: string; email: string; name: string; photo: string | null; isAdmin: boolean };
 
 type Ctx = Persisted & {
   ready: boolean;
@@ -37,33 +56,45 @@ type Ctx = Persisted & {
   markRead: (id: string) => void;
   clearRead: () => void;
   toggleSource: (id: string) => void;
-  updateName: (name: string) => Promise<void>;
+  signInWithGoogle: () => Promise<boolean>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   refreshAccount: () => Promise<void>;
+  setNotify: (on: boolean) => Promise<boolean>;
+  setAnalytics: (on: boolean) => void;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
 
-/** Kaydedilen haberin buluta yazılacak hali (içerik dahil, internetsiz okunabilsin) */
+GoogleSignin.configure({ webClientId: GOOGLE_WEB_CLIENT_ID });
+
+/** Kaydedilen haberin buluta yazılacak hali (internetsiz okunabilsin diye özetiyle) */
 const snapshot = (a: Article) => ({
   id: a.id,
   source_id: a.source_id,
   title: a.title,
-  summary: a.summary,
-  content: a.content,
+  summary: a.summary ?? null,
   link: a.link,
-  image_url: a.image_url,
-  category: a.category,
-  author: a.author,
+  image_url: a.image_url ?? null,
+  category: a.category ?? null,
+  author: a.author ?? null,
   published_at: a.published_at,
 });
+
+async function askNotificationPermission(): Promise<boolean> {
+  if (Platform.OS === 'android' && Platform.Version >= 33) {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
+    if (r !== PermissionsAndroid.RESULTS.GRANTED) return false;
+  }
+  const status = await requestPermission(getMessaging());
+  return status === AuthorizationStatus.AUTHORIZED || status === AuthorizationStatus.PROVISIONAL;
+}
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const scheme = useColorScheme();
   const [state, setState] = useState<Persisted>(DEFAULTS);
   const [ready, setReady] = useState(false);
-  const [session, setSession] = useState<Session | null>(null);
+  const [user, setUser] = useState<User | null>(null);
   const [account, setAccount] = useState<Account | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -84,77 +115,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (ready) AsyncStorage.setItem(KEY, JSON.stringify(state)).catch(() => undefined);
   }, [state, ready]);
 
+  // İstatistik ve çökme raporu tercihi
+  useEffect(() => {
+    if (!ready) return;
+    setAnalyticsCollectionEnabled(getAnalytics(), state.analytics).catch(() => undefined);
+    setCrashlyticsCollectionEnabled(getCrashlytics(), true).catch(() => undefined);
+  }, [ready, state.analytics]);
+
+  // Manşet bildirimleri: ilk açılışta bir kez sorulur, sonra tercihe göre konuya abone olunur
+  useEffect(() => {
+    if (!ready) return;
+    (async () => {
+      if (state.notify === null) {
+        const ok = await askNotificationPermission().catch(() => false);
+        setState((s) => ({ ...s, notify: ok }));
+        if (ok) await subscribeToTopic(getMessaging(), TOPIC).catch(() => undefined);
+      } else if (state.notify) {
+        await subscribeToTopic(getMessaging(), TOPIC).catch(() => undefined);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
   // Oturum
   useEffect(() => {
-    supabase.auth
-      .getSession()
-      .then(({ data }) => setSession(data.session))
-      .finally(() => setAuthReady(true));
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  // E-postadaki giriş bağlantısı uygulamayı açarsa (orduhaber://giris#access_token=...) oturumu kur
-  useEffect(() => {
-    const handle = async (url: string | null) => {
-      if (!url || !/access_token|refresh_token|[?&#]code=|error_description/.test(url)) return;
-      const params = new URLSearchParams(url.replace(/^[^?#]*[?#]/, '').replace('#', '&'));
-      const err = params.get('error_description');
-      if (err) {
-        Alert.alert('Bağlantı geçersiz', 'Bağlantının süresi dolmuş ya da daha önce kullanılmış. Uygulamadan yeni kod iste.');
-        return;
-      }
-      const access_token = params.get('access_token');
-      const refresh_token = params.get('refresh_token');
-      const code = params.get('code');
-      const { error } = access_token && refresh_token
-        ? await supabase.auth.setSession({ access_token, refresh_token })
-        : code
-          ? await supabase.auth.exchangeCodeForSession(code)
-          : { error: null };
-      if (error) Alert.alert('Giriş yapılamadı', 'Uygulamadan yeni kod isteyip tekrar dene.');
-    };
-    Linking.getInitialURL().then(handle).catch(() => undefined);
-    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
-    return () => sub.remove();
-  }, []);
-
-  const loadAccount = useCallback(async (s: Session) => {
-    const [{ data: profile }, { data: isAdmin }] = await Promise.all([
-      supabase.from('profiles').select('name').eq('id', s.user.id).maybeSingle(),
-      supabase.rpc('news_claim_admin'),
-    ]);
-    setAccount({
-      id: s.user.id,
-      email: s.user.email ?? '',
-      name: (profile?.name as string | undefined) ?? s.user.email?.split('@')[0] ?? 'Ordulu',
-      isAdmin: isAdmin === true,
+    const unsub = onAuthStateChanged(auth(), (u) => {
+      setUser(u);
+      setAuthReady(true);
     });
+    return unsub;
+  }, []);
+
+  const loadAccount = useCallback(async (u: User) => {
+    let isAdmin = false;
+    try {
+      isAdmin = (await call<{ isAdmin: boolean }>('claimAdmin')).isAdmin;
+    } catch {
+      /* internet yoksa yönetici durumu sonra güncellenir */
+    }
+    setAccount({ id: u.uid, email: u.email ?? '', name: u.displayName ?? u.email?.split('@')[0] ?? 'Ordulu', photo: u.photoURL, isAdmin });
+    setUserId(getCrashlytics(), u.uid).catch(() => undefined);
   }, []);
 
   /** Yerel kaydedilenleri buluta gönderir, sonra buluttaki listeyi alır */
-  const syncBookmarks = useCallback(async (userId: string) => {
+  const syncBookmarks = useCallback(async (uid: string) => {
     setSyncing(true);
     try {
+      const col = collection(db(), 'users', uid, 'bookmarks');
       const local = stateRef.current.bookmarks;
       if (local.length) {
-        await supabase.from('news_bookmarks').upsert(
-          local.map((a, i) => ({
-            user_id: userId,
-            article_id: a.id,
-            article: snapshot(a),
-            created_at: new Date(Date.now() - i * 1000).toISOString(),
-          })),
-          { onConflict: 'user_id,article_id', ignoreDuplicates: true },
+        const batch = writeBatch(db());
+        local.slice(0, 400).forEach((a, i) =>
+          batch.set(doc(col, a.id), { article: snapshot(a), createdAt: new Date(Date.now() - i * 1000) }, { merge: true }),
         );
+        await batch.commit();
       }
-      const { data, error } = await supabase
-        .from('news_bookmarks')
-        .select('article')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false })
-        .limit(300);
-      if (!error && data) setState((st) => ({ ...st, bookmarks: data.map((r) => r.article as Article) }));
+      const snap = await getDocs(query(col, orderBy('createdAt', 'desc'), limit(300)));
+      setState((st) => ({ ...st, bookmarks: snap.docs.map((d) => d.data().article as Article) }));
     } catch {
       /* internet yoksa yerel liste kalır */
     } finally {
@@ -162,17 +179,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const userId = session?.user.id;
+  const uid = user?.uid;
   useEffect(() => {
     if (!ready || !authReady) return;
-    if (!session) {
+    if (!user) {
       setAccount(null);
       return;
     }
-    loadAccount(session).catch(() => undefined);
-    syncBookmarks(session.user.id);
+    loadAccount(user);
+    syncBookmarks(user.uid);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, ready, authReady]);
+  }, [uid, ready, authReady]);
 
   const update = useCallback((fn: (s: Persisted) => Persisted) => setState(fn), []);
 
@@ -180,6 +197,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isDark = state.theme === 'dark' || (state.theme === 'system' && scheme === 'dark');
     const readSet = new Set(state.read);
     const bmSet = new Set(state.bookmarks.map((b) => b.id));
+    const clearLocalAccountData = () => update((s) => ({ ...s, bookmarks: [] }));
     return {
       ...state,
       ready,
@@ -195,13 +213,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const removing = bmSet.has(a.id);
         update((s) => ({
           ...s,
-          bookmarks: removing ? s.bookmarks.filter((b) => b.id !== a.id) : [a, ...s.bookmarks].slice(0, 300),
+          bookmarks: removing ? s.bookmarks.filter((b) => b.id !== a.id) : [snapshot(a), ...s.bookmarks].slice(0, 300),
         }));
-        if (userId) {
-          const q = removing
-            ? supabase.from('news_bookmarks').delete().eq('user_id', userId).eq('article_id', a.id)
-            : supabase.from('news_bookmarks').upsert({ user_id: userId, article_id: a.id, article: snapshot(a) });
-          Promise.resolve(q).catch(() => undefined);
+        if (uid) {
+          const ref = doc(db(), 'users', uid, 'bookmarks', a.id);
+          (removing ? deleteDoc(ref) : setDoc(ref, { article: snapshot(a), createdAt: serverTimestamp() })).catch(() => undefined);
         }
       },
       isRead: (id) => readSet.has(id),
@@ -209,28 +225,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       clearRead: () => update((s) => ({ ...s, read: [] })),
       toggleSource: (id) =>
         update((s) => ({ ...s, hidden: s.hidden.includes(id) ? s.hidden.filter((h) => h !== id) : [...s.hidden, id] })),
-      updateName: async (name) => {
-        if (!userId) return;
-        const { error } = await supabase.from('profiles').update({ name }).eq('id', userId);
-        if (error) throw error;
-        setAccount((a) => (a ? { ...a, name } : a));
+      signInWithGoogle: async () => {
+        await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+        const res = await GoogleSignin.signIn();
+        if (isCancelledResponse(res)) return false;
+        const idToken = res.data?.idToken;
+        if (!idToken) throw new Error('Google girişi tamamlanamadı');
+        await signInWithCredential(auth(), GoogleAuthProvider.credential(idToken));
+        return true;
       },
       signOut: async () => {
-        await supabase.auth.signOut();
-        // Kaydedilenler hesapta duruyor; bu cihazda bir sonraki kişiye kalmasın
-        update((s) => ({ ...s, bookmarks: [] }));
+        await fbSignOut(auth());
+        await GoogleSignin.signOut().catch(() => undefined);
+        clearLocalAccountData();
       },
       deleteAccount: async () => {
-        const { error } = await supabase.rpc('delete_my_account');
-        if (error) throw error;
-        await supabase.auth.signOut().catch(() => undefined);
-        update((s) => ({ ...s, bookmarks: [] }));
+        await call('deleteMyAccount');
+        await fbSignOut(auth()).catch(() => undefined);
+        await GoogleSignin.revokeAccess().catch(() => undefined);
+        await GoogleSignin.signOut().catch(() => undefined);
+        clearLocalAccountData();
       },
       refreshAccount: async () => {
-        if (session) await loadAccount(session);
+        if (user) await loadAccount(user);
       },
+      setNotify: async (on) => {
+        if (on) {
+          const ok = await askNotificationPermission().catch(() => false);
+          if (!ok) return false;
+          await subscribeToTopic(getMessaging(), TOPIC);
+        } else {
+          await unsubscribeFromTopic(getMessaging(), TOPIC).catch(() => undefined);
+        }
+        update((s) => ({ ...s, notify: on }));
+        return true;
+      },
+      setAnalytics: (on) => update((s) => ({ ...s, analytics: on })),
     };
-  }, [state, ready, scheme, update, account, authReady, syncing, userId, session, loadAccount]);
+  }, [state, ready, scheme, update, account, authReady, syncing, uid, user, loadAccount]);
 
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

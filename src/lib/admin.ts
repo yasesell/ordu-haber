@@ -1,5 +1,21 @@
-import { supabase } from './supabase';
-import type { Article } from './news';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  startAfter,
+  updateDoc,
+  where,
+} from '@react-native-firebase/firestore';
+
+type Constraint = ReturnType<typeof where> | ReturnType<typeof orderBy> | ReturnType<typeof limit> | ReturnType<typeof startAfter>;
+import { call, db } from './firebase';
+import { iso, toArticle, type Article } from './news';
 
 export type AdminSource = {
   id: string;
@@ -30,89 +46,89 @@ export type AdminStats = {
   last_fetch: string | null;
 };
 
-export type AdminUser = { user_id: string | null; email: string; name: string | null; pending: boolean; created_at: string };
+export type AdminUser = { user_id: string | null; email: string; name: string | null; pending: boolean; created_at: string | null };
 
 export type AdminArticle = Article & { is_hidden: boolean; pinned_at: string | null };
 
-const must = <T>(r: { data: T | null; error: { message: string } | null }): T => {
-  if (r.error) throw r.error;
-  return r.data as T;
-};
-
-export async function stats(): Promise<AdminStats> {
-  return must(await supabase.rpc('news_admin_stats')) as AdminStats;
-}
+export const stats = () => call<AdminStats>('adminStats');
 
 export async function sources(): Promise<AdminSource[]> {
-  return (must(await supabase.rpc('news_admin_sources')) ?? []) as AdminSource[];
+  const snap = await getDocs(collection(db(), 'sources'));
+  return snap.docs
+    .map((d) => {
+      const x = d.data();
+      return {
+        id: d.id,
+        name: x.name,
+        site_url: x.siteUrl,
+        feed_url: x.feedUrl,
+        color: x.color,
+        sort: x.sort ?? 100,
+        is_active: !!x.active,
+        last_fetched_at: iso(x.lastFetchedAt),
+        last_ok_at: iso(x.lastOkAt),
+        last_error: x.lastError ?? null,
+        article_count: x.articleCount ?? 0,
+        latest_at: iso(x.latestAt),
+        today_count: x.todayCount ?? 0,
+      };
+    })
+    .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'tr'));
 }
 
-export async function saveSource(s: Pick<AdminSource, 'id' | 'name' | 'site_url' | 'feed_url' | 'color' | 'sort' | 'is_active'>, isNew: boolean) {
+export async function saveSource(
+  s: Pick<AdminSource, 'id' | 'name' | 'site_url' | 'feed_url' | 'color' | 'sort' | 'is_active'>,
+  isNew: boolean,
+) {
+  const fields = { name: s.name, siteUrl: s.site_url, feedUrl: s.feed_url, color: s.color, sort: s.sort, active: s.is_active };
+  const ref = doc(db(), 'sources', s.id);
   if (isNew) {
-    must(await supabase.from('news_sources').insert(s));
+    await setDoc(ref, { ...fields, articleCount: 0, todayCount: 0, latestAt: null, lastFetchedAt: null, lastOkAt: null, lastError: null, createdAt: serverTimestamp() });
   } else {
-    const { id, ...rest } = s;
-    must(await supabase.from('news_sources').update(rest).eq('id', id));
+    await updateDoc(ref, fields);
   }
 }
 
-export async function setSourceActive(id: string, is_active: boolean) {
-  must(await supabase.from('news_sources').update({ is_active }).eq('id', id));
-}
-
-export async function deleteSource(id: string) {
-  must(await supabase.from('news_sources').delete().eq('id', id));
-}
+export const setSourceActive = (id: string, active: boolean) => updateDoc(doc(db(), 'sources', id), { active });
+export const deleteSource = (id: string) => deleteDoc(doc(db(), 'sources', id));
 
 export type FetchResult = { id: string; ok: boolean; count?: number; withImage?: number; error?: string };
 
-/** Toplayıcıyı yönetici yetkisiyle çalıştırır (force: 5 dk sınırını atlar; source: yalnızca o kaynak) */
+/** Toplayıcıyı yönetici yetkisiyle çalıştırır (5 dk sınırını atlar; source: yalnızca o kaynak) */
 export async function runFetch(opts: { source?: string; all?: boolean } = {}): Promise<FetchResult[]> {
-  const { data, error } = await supabase.functions.invoke('news-fetch', { body: { force: true, ...opts } });
-  if (error) {
-    // Edge function hata gövdesini okumaya çalış
-    const ctx = (error as { context?: Response }).context;
-    const body = ctx && typeof ctx.json === 'function' ? await ctx.json().catch(() => null) : null;
-    throw new Error(body?.error ?? error.message);
-  }
-  return (data?.results ?? []) as FetchResult[];
+  const r = await call<{ results: FetchResult[] }>('refresh', { force: true, ...opts }, 120_000);
+  return r.results ?? [];
 }
 
-export async function articles(opts: { search?: string; filter?: 'all' | 'hidden' | 'pinned'; before?: string }): Promise<AdminArticle[]> {
-  let q = supabase
-    .from('news_articles')
-    .select('id, source_id, title, summary, content, link, image_url, category, author, published_at, is_hidden, pinned_at')
-    .order(opts.filter === 'pinned' ? 'pinned_at' : 'published_at', { ascending: false })
-    .limit(40);
-  if (opts.filter === 'hidden') q = q.eq('is_hidden', true);
-  if (opts.filter === 'pinned') q = q.not('pinned_at', 'is', null);
-  if (opts.before) q = q.lt('published_at', opts.before);
-  if (opts.search?.trim()) q = q.ilike('title', `%${opts.search.replace(/[%_\\]/g, ' ').trim()}%`);
-  return (must(await q) ?? []) as AdminArticle[];
+const cursors = new Map<string, unknown>();
+
+export async function articles(opts: { search?: string; filter?: 'all' | 'hidden' | 'pinned'; afterId?: string }): Promise<AdminArticle[]> {
+  const parts: Constraint[] = [];
+  if (opts.filter === 'hidden') parts.push(where('hidden', '==', true), orderBy('publishedAt', 'desc'));
+  else if (opts.filter === 'pinned') parts.push(where('pinned', '==', true), orderBy('pinnedAt', 'desc'));
+  else parts.push(orderBy('publishedAt', 'desc'));
+  const cur = opts.afterId ? cursors.get(opts.afterId) : undefined;
+  if (cur) parts.push(startAfter(cur));
+  // Firestore metin araması yapmaz: aramada daha çok kayıt alıp telefonda süzeriz
+  parts.push(limit(opts.search?.trim() ? 300 : 40));
+  const snap = await getDocs(query(collection(db(), 'articles'), ...parts));
+  let rows = snap.docs.map((d) => {
+    cursors.set(d.id, d);
+    const x = d.data();
+    return { ...toArticle(d), is_hidden: !!x.hidden, pinned_at: x.pinned ? iso(x.pinnedAt) ?? new Date().toISOString() : null };
+  });
+  const term = opts.search?.trim().toLocaleLowerCase('tr-TR');
+  if (term) rows = rows.filter((r) => r.title.toLocaleLowerCase('tr-TR').includes(term)).slice(0, 60);
+  return rows;
 }
 
-export async function setHidden(id: string, is_hidden: boolean) {
-  must(await supabase.from('news_articles').update(is_hidden ? { is_hidden, pinned_at: null } : { is_hidden }).eq('id', id));
-}
+export const setHidden = (id: string, hidden: boolean) => call('adminSetHidden', { id, hidden });
 
-/** Manşete sabitler (aynı anda tek manşet: öncekiler kaldırılır) */
-export async function setPinned(id: string, pinned: boolean) {
-  if (pinned) {
-    must(await supabase.from('news_articles').update({ pinned_at: null }).not('pinned_at', 'is', null));
-    must(await supabase.from('news_articles').update({ pinned_at: new Date().toISOString(), is_hidden: false }).eq('id', id));
-  } else {
-    must(await supabase.from('news_articles').update({ pinned_at: null }).eq('id', id));
-  }
-}
+/** Manşete sabitler (aynı anda tek manşet). notify: abonelere bildirim de gönderir */
+export const setPinned = (id: string, pinned: boolean, notify = false) => call('adminSetPinned', { id, pinned, notify });
 
-export async function users(): Promise<AdminUser[]> {
-  return (must(await supabase.rpc('news_admin_list')) ?? []) as AdminUser[];
-}
+export const sendNotification = (title: string, body: string, articleId?: string) => call('adminNotify', { title, body, articleId });
 
-export async function addAdmin(email: string): Promise<'added' | 'pending'> {
-  return must(await supabase.rpc('news_admin_add', { p_email: email })) as 'added' | 'pending';
-}
-
-export async function removeAdmin(u: AdminUser) {
-  must(await supabase.rpc('news_admin_remove', u.pending ? { p_email: u.email } : { p_user: u.user_id }));
-}
+export const users = () => call<AdminUser[]>('adminListAdmins');
+export const addAdmin = (email: string) => call<'added' | 'pending'>('adminAddAdmin', { email });
+export const removeAdmin = (u: AdminUser) => call('adminRemoveAdmin', u.pending ? { email: u.email } : { userId: u.user_id });

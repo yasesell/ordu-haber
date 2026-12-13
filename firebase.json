@@ -1,0 +1,20 @@
+{
+  "firestore": [
+    { "database": "haber", "rules": "firestore.rules", "indexes": "firestore.indexes.json" }
+  ],
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "*.log", "seed.mjs"]
+    }
+  ],
+  "hosting": {
+    "public": "hosting/public",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": ["firebase.json", "**/.*"],
+    "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=600" }] }]
+  }
+}

@@ -1,11 +1,26 @@
-import { supabase } from './supabase';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  Timestamp,
+  where,
+} from '@react-native-firebase/firestore';
+
+type Constraint = ReturnType<typeof where> | ReturnType<typeof orderBy> | ReturnType<typeof limit> | ReturnType<typeof startAfter>;
+import { call, db } from './firebase';
 
 export type Article = {
   id: string;
   source_id: string;
   title: string;
   summary: string | null;
-  content: string | null;
+  /** Telif nedeniyle haberin tam metni saklanmaz; eski kayıtlarla uyum için tutulur */
+  content?: string | null;
   link: string;
   image_url: string | null;
   category: string | null;
@@ -24,84 +39,138 @@ export type Source = {
 };
 
 export const CATEGORIES = ['Tümü', 'Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat'];
-
-const COLS = 'id, source_id, title, summary, content, link, image_url, category, author, published_at';
 export const PAGE = 25;
 
-/** Ekranlar arası geçişte haberi yeniden indirmemek için bellek önbelleği */
-const cache = new Map<string, Article>();
-export const cached = (id: string) => cache.get(id);
-const remember = (rows: Article[]) => {
-  rows.forEach((r) => cache.set(r.id, r));
-  return rows;
+type Snap = Awaited<ReturnType<typeof getDoc>>;
+
+export const iso = (v: unknown): string | null => {
+  if (!v) return null;
+  if (v instanceof Timestamp) return v.toDate().toISOString();
+  const t = v as { toDate?: () => Date; seconds?: number };
+  if (typeof t.toDate === 'function') return t.toDate().toISOString();
+  if (typeof t.seconds === 'number') return new Date(t.seconds * 1000).toISOString();
+  return typeof v === 'string' ? v : null;
 };
 
+export function toArticle(d: Snap): Article {
+  const x = (d.data() ?? {}) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return {
+    id: d.id,
+    source_id: x.sourceId,
+    title: x.title,
+    summary: x.summary ?? null,
+    link: x.link,
+    image_url: x.imageUrl ?? null,
+    category: x.category ?? null,
+    author: x.author ?? null,
+    published_at: iso(x.publishedAt) ?? new Date().toISOString(),
+  };
+}
+
+/** Ekranlar arası geçişte haberi yeniden indirmemek için bellek önbelleği (sayfalama imleçleriyle) */
+const cache = new Map<string, Article>();
+const cursors = new Map<string, Snap>();
+export const cached = (id: string) => cache.get(id);
+const remember = (docs: Snap[]) =>
+  docs.map((d) => {
+    const a = toArticle(d);
+    cache.set(a.id, a);
+    cursors.set(a.id, d);
+    return a;
+  });
+
 export async function fetchSources(): Promise<Source[]> {
-  const { data, error } = await supabase.from('news_source_stats').select('*').order('sort');
-  if (error) throw error;
-  return (data ?? []) as Source[];
+  const snap = await getDocs(query(collection(db(), 'sources'), where('active', '==', true)));
+  return snap.docs
+    .map((d) => {
+      const x = d.data();
+      return {
+        id: d.id,
+        name: x.name,
+        color: x.color,
+        site_url: x.siteUrl,
+        sort: x.sort ?? 100,
+        article_count: x.articleCount ?? 0,
+        latest_at: iso(x.latestAt),
+      };
+    })
+    .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'tr'));
 }
 
 export async function fetchArticles(opts: {
   category?: string;
   sourceId?: string;
-  search?: string;
-  before?: string;
+  /** Sayfalama: bu haberden sonrakileri getir */
+  afterId?: string;
   hidden?: string[];
   limit?: number;
 }): Promise<Article[]> {
-  // Yöneticiler RLS'te gizli/pasif kayıtları da görür; akış herkes için aynı kalsın diye burada süzülür
-  let q = supabase
-    .from('news_articles')
-    .select(`${COLS}, news_sources!inner(is_active)`)
-    .eq('is_hidden', false)
-    .eq('news_sources.is_active', true)
-    .order('published_at', { ascending: false })
-    .limit(opts.limit ?? PAGE);
-  if (opts.category && opts.category !== 'Tümü') q = q.eq('category', opts.category);
-  if (opts.sourceId) q = q.eq('source_id', opts.sourceId);
-  if (opts.before) q = q.lt('published_at', opts.before);
-  if (opts.hidden?.length) q = q.not('source_id', 'in', `(${opts.hidden.join(',')})`);
-  if (opts.search) {
-    const term = opts.search.replace(/[%_\\]/g, ' ').trim();
-    q = q.ilike('title', `%${term}%`);
-  }
-  const { data, error } = await q;
-  if (error) throw error;
-  return remember((data ?? []) as Article[]);
+  const parts: Constraint[] = [where('visible', '==', true)];
+  if (opts.category && opts.category !== 'Tümü') parts.push(where('category', '==', opts.category));
+  if (opts.sourceId) parts.push(where('sourceId', '==', opts.sourceId));
+  parts.push(orderBy('publishedAt', 'desc'));
+  const cursor = opts.afterId ? cursors.get(opts.afterId) : undefined;
+  if (cursor) parts.push(startAfter(cursor));
+  parts.push(limit(opts.limit ?? PAGE));
+  const snap = await getDocs(query(collection(db(), 'articles'), ...parts));
+  const rows = remember(snap.docs);
+  // Kullanıcının gizlediği kaynaklar telefonda süzülür
+  return opts.hidden?.length ? rows.filter((r) => !opts.hidden!.includes(r.source_id)) : rows;
 }
 
 /** Yöneticinin manşete sabitlediği haber (yoksa null) */
 export async function fetchPinned(): Promise<Article | null> {
-  const { data, error } = await supabase
-    .from('news_articles')
-    .select(COLS)
-    .not('pinned_at', 'is', null)
-    .eq('is_hidden', false)
-    .order('pinned_at', { ascending: false })
-    .limit(1);
-  if (error) return null;
-  return data?.[0] ? remember([data[0] as Article])[0] : null;
+  try {
+    const snap = await getDocs(
+      query(collection(db(), 'articles'), where('visible', '==', true), where('pinned', '==', true), orderBy('pinnedAt', 'desc'), limit(1)),
+    );
+    return snap.docs[0] ? remember([snap.docs[0]])[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchArticle(id: string): Promise<Article | null> {
   const c = cache.get(id);
   if (c) return c;
-  const { data, error } = await supabase.from('news_articles').select(COLS).eq('id', id).maybeSingle();
-  if (error) throw error;
-  return data ? remember([data as Article])[0] : null;
+  const d = await getDoc(doc(db(), 'articles', id));
+  return d.exists() ? remember([d])[0] : null;
+}
+
+/** Arama: Firestore metin araması yapmadığı için son haberlerin başlık ve özetinde telefonda arar */
+let searchPool: { at: number; rows: Article[] } | null = null;
+const fold = (s: string) =>
+  s
+    .toLocaleLowerCase('tr-TR')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/ı/g, 'i');
+
+export async function searchArticles(term: string): Promise<Article[]> {
+  if (!searchPool || Date.now() - searchPool.at > 5 * 60_000) {
+    const snap = await getDocs(query(collection(db(), 'articles'), where('visible', '==', true), orderBy('publishedAt', 'desc'), limit(400)));
+    searchPool = { at: Date.now(), rows: remember(snap.docs) };
+  }
+  const words = fold(term).split(/\s+/).filter(Boolean);
+  return searchPool.rows
+    .filter((a) => {
+      const hay = fold(`${a.title} ${a.summary ?? ''}`);
+      return words.every((w) => hay.includes(w));
+    })
+    .slice(0, 60);
 }
 
 /** Sunucudaki RSS toplayıcıyı tetikler; en fazla `waitMs` bekler. Sunucu 5 dk içinde çekilmiş kaynakları atlar. */
 export async function refreshFeeds(waitMs = 12000): Promise<void> {
-  const call = supabase.functions.invoke('news-fetch', { body: {} }).catch(() => undefined);
-  await Promise.race([call, new Promise((r) => setTimeout(r, waitMs))]);
+  const req = call('refresh', {}, 90_000).catch(() => undefined);
+  await Promise.race([req, new Promise((r) => setTimeout(r, waitMs))]);
+  searchPool = null;
 }
 
 const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 
-export function timeAgo(iso: string): string {
-  const d = new Date(iso);
+export function timeAgo(isoDate: string): string {
+  const d = new Date(isoDate);
   const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
   if (s < 60) return 'az önce';
   if (s < 3600) return `${Math.floor(s / 60)} dk önce`;
@@ -111,8 +180,8 @@ export function timeAgo(iso: string): string {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 }
 
-export function fullDate(iso: string): string {
-  const d = new Date(iso);
+export function fullDate(isoDate: string): string {
+  const d = new Date(isoDate);
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} · ${hh}:${mm}`;
@@ -125,15 +194,15 @@ export function todayLabel(): string {
   return `${d.getDate()} ${full[d.getMonth()]} ${days[d.getDay()]}`;
 }
 
-/** Okuma süresi tahmini (dakika) */
-export function readMinutes(a: Article): number {
-  const words = `${a.summary ?? ''} ${a.content ?? ''}`.split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.round(words / 200));
-}
-
 /** Kaynak kısaltması: adların çoğu "Ordu" ile başladığından ikinci kelimenin harfini öne alır (Ordu Gazete → G, OrduAjans → A) */
 export function initials(name: string): string {
   const rest = name.replace(/^Ordu\s*/i, '').trim();
   if (rest.length >= 3) return rest.charAt(0).toLocaleUpperCase('tr-TR');
   return name.charAt(0).toLocaleUpperCase('tr-TR');
+}
+
+/** Okuma süresi tahmini (dakika) — yalnızca özet olduğu için kısa */
+export function readMinutes(a: Article): number {
+  const words = `${a.title} ${a.summary ?? ''}`.split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.round(words / 200));
 }

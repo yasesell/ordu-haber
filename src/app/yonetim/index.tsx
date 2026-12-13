@@ -9,7 +9,7 @@ import { Button, Card, ListRow, SectionLabel } from '../../components/ui';
 import * as admin from '../../lib/admin';
 import { timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 export default function AdminHome() {
   return (
@@ -123,6 +123,7 @@ function Dashboard() {
           value={stats ? `${stats.pinned ? '1 manşet · ' : ''}${stats.hidden} gizli` : undefined}
           onPress={() => router.push('/yonetim/haberler')}
         />
+        <ListRow icon="notifications-outline" label="Bildirim gönder" onPress={() => router.push('/yonetim/bildirim')} />
         <ListRow icon="shield-checkmark-outline" label="Yöneticiler" onPress={() => router.push('/yonetim/yoneticiler')} last />
       </Card>
 
@@ -134,7 +135,7 @@ function Dashboard() {
             <ListRow icon="bookmark-outline" label="Bulutta kaydedilen haber" value={String(stats.bookmarks)} last />
           </Card>
           <Text style={{ color: colors.muted, fontSize: 12, marginHorizontal: 20, marginTop: 10, lineHeight: 17 }}>
-            Üye sayısı, aynı Supabase projesini kullanan Ordu Cepte hesaplarını da içerir.
+            Üyeler, uygulamaya Google ile giriş yapmış kişilerdir.
           </Text>
         </>
       )}

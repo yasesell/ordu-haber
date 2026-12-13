@@ -1,48 +1,50 @@
 # Ordu Haber
 
-Ordu'nun yerel haber sitelerini tek akışta toplayan, Bundle tarzı bir haber uygulaması. Expo (React Native) ile yazıldı; aynı kod Android ve iOS'ta çalışır.
+Ordu'nun yerel haber sitelerini tek akışta toplayan, Bundle tarzı bir haber uygulaması. Expo (React Native) ile yazıldı; aynı kod Android ve iOS'ta çalışır. Arka uç **Firebase** (proje: `orduhaber-99edd`, veritabanı `haber`, bölge Frankfurt `europe-west3`).
 
 ## Özellikler
-- **Akış:** manşet kartı, "Öne çıkanlar" şeridi, görselli son haberler listesi, sonsuz kaydırma
-- **Kategoriler:** Gündem, Asayiş, Spor, Ekonomi, Siyaset, Eğitim, Sağlık, Kültür-Sanat
-- **Kaynaklar:** her kaynağın kendi akışı; istemediğin kaynağı akıştan gizleme
-- **Okuma ekranı:** RSS'teki metin, yazı boyutu, paylaş, kaydet, "Kaynakta aç" (uygulama içi tarayıcı)
-- **Kaydedilenler:** internetsiz de okunur; okunan haberler soluk görünür
-- **Arama**, açık/koyu tema
-- **Üyelik:** e-postaya gelen 6 haneli kodla giriş (şifre yok); kaydedilenler buluta yazılır, her cihazda görünür; hesap silme
-- **Yönetim paneli** (yalnızca yöneticiler, Ayarlar → Yönetim paneli):
-  - özet: son 24 saat, toplam haber, aktif kaynak, üye sayısı, hatalı kaynak uyarısı
-  - kaynaklar: ekle, düzenle, aç/kapat, sil, "Şimdi oku" ile anında test, son hata mesajı
-  - haberler: ara, **manşete sabitle** (akışın en üstünde durur), **gizle / yeniden göster**
-  - yöneticiler: e-postayla yönetici ekle (henüz üye değilse ilk girişinde yönetici olur), kaldır
-  - haber okurken alttaki kalkan simgesiyle hızlı sabitle/gizle
+- **Akış:** manşet kartı, "Öne çıkanlar" şeridi, görselli son haberler, sonsuz kaydırma, kategoriler
+- **Kaynaklar:** her kaynağın akışı; istemediğin kaynağı gizleme
+- **Okuma ekranı:** başlık, kısa özet, görsel; haberin tamamı "Haberin devamını oku" ile kaynak sitede (telif)
+- **Google ile giriş:** kaydedilenler buluta yazılır, her cihazda görünür; hesap silme
+- **Bildirimler:** manşet ve yönetimden gönderilen bildirimler (FCM, `manset` konusu)
+- **Çökme raporları** (Crashlytics) ve **kullanım istatistikleri** (Analytics; Ayarlar'dan kapatılabilir)
+- **Yönetim paneli** (yalnızca yöneticiler): özet, kaynak ekle/düzenle/aç-kapat/"Şimdi oku", haber gizle, manşete sabitle (+ bildirim), serbest bildirim gönder, yönetici ekle/çıkar
 
-## Kaynaklar
-Ordu Gazete, Ordu Olay, Ordu Ulak, OrduAjans, Orducu. Yeni kaynak eklemek için `news_sources` tablosuna bir satır eklemen yeterli; uygulamayı yeniden derlemek gerekmez.
-
-## Nasıl çalışır
+## Mimari
 ```
-RSS siteleri ──▶ Supabase Edge Function "news-fetch" (15 dk'da bir, pg_cron)
-                    └─▶ news_articles tablosu ──▶ uygulama (salt okunur, RLS)
+RSS siteleri ──▶ Cloud Function fetchFeeds (15 dk, Cloud Scheduler)
+                    └─▶ Firestore "haber": sources, articles ──▶ uygulama (kurallarla salt okunur)
+uygulama ──▶ callable fonksiyonlar (refresh, claimAdmin, admin*, deleteMyAccount)
+yönetim ──▶ FCM "manset" konusu ──▶ telefonlar
 ```
-- `supabase/functions/news-fetch/index.ts` — RSS/Atom okur, görseli ve kategoriyi bulur, tekrarları atlar, 45 günden eski haberleri siler.
-- `supabase/migrations/` — tablolar, RLS kuralları, kaynak listesi.
-- Uygulamada aşağı çekip yenileyince toplayıcı da tetiklenir (5 dk içinde çekilmiş kaynaklar atlanır).
+| Klasör | İçerik |
+|---|---|
+| `src/` | Uygulama (expo-router) |
+| `functions/` | Cloud Functions (Node 22): RSS toplayıcı, yönetim, bildirim; `seed.mjs` başlangıç verisi |
+| `firestore.rules`, `firestore.indexes.json` | Veritabanı erişim kuralları ve indeksler |
+| `hosting/public/` | Web: ana sayfa, `/gizlilik`, `/hesap-silme` → https://orduhaber-99edd.web.app |
+| `plugins/withReleaseSigning.js` | Sürüm derlemesini yükleme anahtarıyla imzalar |
+| `scripts/gcp-setup.sh` | Google Cloud tek seferlik kurulum (Cloud Shell'de çalıştırıldı) |
 
-## Yetkiler
-- Giriş, aynı Supabase projesini kullanan Ordu Cepte ile ortak hesap sistemidir; **yöneticiler ayrıdır** (`news_admins`).
-- Ziyaretçi ve üyeler haberleri yalnızca okuyabilir; kaynak/haber değişikliği RLS ile yöneticiye sınırlıdır.
-- Toplayıcıda zorla yenileme ve tek kaynak deneme yalnızca yönetici oturumuyla çalışır.
+## Yayın (GitHub Actions)
+- **Firebase yayını** (`firebase.yml`): `functions/`, kurallar veya web sayfaları değişince Firebase'e yükler, başlangıç verisini ekler.
+- **Android APK** (`android-apk.yml`): her `main` gönderiminde `.apk` (doğrudan kurulum) ve `.aab` (Google Play) üretir, Releases'e koyar, emülatörde açılış testi yapar.
+- Google'a **anahtarsız** bağlanılır (Workload Identity Federation, yalnızca bu depo → `github-deploy` hesabı). Android yükleme anahtarı ve şifresi Google Cloud **Secret Manager**'da (`android-upload-keystore`, `android-upload-password`); depoda gizli bilgi yok.
 
-## APK
-`main` dalına her gönderimde GitHub Actions APK derler ve **Releases** altında yayınlar. Emülatörde açılış testi yapılır, ekran görüntüleri aynı sürüme eklenir.
+## İlk yönetici
+`functions/seed.mjs` içindeki `FIRST_ADMINS` e-postası, o Google hesabıyla ilk girişte yönetici olur. Sonraki yöneticiler uygulamadaki Yönetim → Yöneticiler ekranından eklenir.
+
+## Google Play
+- Yüklenecek dosya: Releases'teki `ordu-haber-N.aab`.
+- Play App Signing açıldıktan sonra Play Console → Uygulama bütünlüğü'ndeki **uygulama imzalama anahtarının SHA-1**'ini Firebase → Proje ayarları → Android uygulaması → Parmak izi ekle'ye eklemek gerekir (yoksa Play'den indirilen sürümde Google girişi çalışmaz).
+- Gizlilik politikası: https://orduhaber-99edd.web.app/gizlilik · Hesap silme: https://orduhaber-99edd.web.app/hesap-silme
 
 ## iOS
-- Derleme kontrolü: Actions → "iOS derleme kontrolü" → Run workflow (imzasız simülatör derlemesi).
-- App Store / TestFlight: Apple geliştirici hesabı gerekir: `npx eas-cli build -p ios` ve `npx eas-cli submit -p ios`.
+Firebase'e iOS uygulaması (`com.orduhaber.app`) eklenip `GoogleService-Info.plist` depoya konduktan sonra `npx eas-cli build -p ios` ile derlenir (Apple geliştirici hesabı gerekir).
 
 ## Geliştirme
 ```bash
 npm install
-npx expo start        # Expo Go ile telefonda dene
+npx expo prebuild && npx expo run:android   # Firebase yerel modül içerdiği için Expo Go'da çalışmaz
 ```

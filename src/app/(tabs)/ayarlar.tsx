@@ -2,12 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import * as WebBrowser from 'expo-web-browser';
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
 import { Button, ListRow } from '../../components/ui';
 import { useApp, type ThemeMode } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: 'system', label: 'Sistem', icon: 'phone-portrait-outline' },
@@ -16,7 +18,18 @@ const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphM
 ];
 
 export default function SettingsScreen() {
-  const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount } = useApp();
+  const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount, notify, setNotify, analytics, setAnalytics } =
+    useApp();
+
+  const toggleNotify = async (on: boolean) => {
+    const ok = await setNotify(on).catch(() => false);
+    if (on && !ok) {
+      Alert.alert('Bildirim izni kapalı', 'Bildirimleri açmak için telefonun Ayarlar → Uygulamalar → Ordu Haber → Bildirimler bölümünden izin ver.', [
+        { text: 'Vazgeç', style: 'cancel' },
+        { text: 'Ayarları aç', onPress: () => Linking.openSettings() },
+      ]);
+    }
+  };
 
   const confirmSignOut = () =>
     Alert.alert('Çıkış yapılsın mı?', 'Kaydettiğin haberler hesabında kalır, tekrar giriş yapınca geri gelir.', [
@@ -25,7 +38,7 @@ export default function SettingsScreen() {
     ]);
 
   const confirmDelete = () =>
-    Alert.alert('Hesabın silinsin mi?', 'Hesabın ve buluttaki kaydedilen haberlerin kalıcı olarak silinir. Bu işlem geri alınamaz.', [
+    Alert.alert('Hesabın silinsin mi?', 'Ordu Haber hesabın ve buluttaki kaydedilen haberlerin kalıcı olarak silinir. Bu işlem geri alınamaz.', [
       { text: 'Vazgeç', style: 'cancel' },
       {
         text: 'Hesabı sil',
@@ -56,7 +69,11 @@ export default function SettingsScreen() {
         <Card>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12 }}>
             <View style={[styles.avatar, { backgroundColor: colors.accent }]}>
-              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{account.name.charAt(0).toLocaleUpperCase('tr-TR')}</Text>
+              {account.photo ? (
+                <Image source={account.photo} style={{ width: 48, height: 48, borderRadius: 24 }} />
+              ) : (
+                <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{account.name.charAt(0).toLocaleUpperCase('tr-TR')}</Text>
+              )}
             </View>
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>{account.name}</Text>
@@ -77,9 +94,9 @@ export default function SettingsScreen() {
         <Card>
           <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>Giriş yap</Text>
           <Text style={{ color: colors.textSoft, fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 12 }}>
-            Kaydettiğin haberler telefon değişse de kaybolmasın. Şifre yok, e-postana gelen kodla girersin.
+            Kaydettiğin haberler telefon değişse de kaybolmasın. Google hesabınla tek dokunuşta girersin.
           </Text>
-          <Button label="E-posta ile giriş yap" icon="mail-outline" onPress={() => router.push('/giris')} />
+          <Button label="Google ile giriş yap" icon="logo-google" onPress={() => router.push('/giris')} />
         </Card>
       )}
 
@@ -91,6 +108,18 @@ export default function SettingsScreen() {
           </View>
         </>
       )}
+
+      <Label>Bildirimler</Label>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Ionicons name="notifications-outline" size={20} color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>Manşet bildirimleri</Text>
+            <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>Önemli haberlerde telefonuna bildirim gelir</Text>
+          </View>
+          <Switch value={!!notify} onValueChange={toggleNotify} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" />
+        </View>
+      </Card>
 
       <Label>Görünüm</Label>
       <Card>
@@ -140,6 +169,22 @@ export default function SettingsScreen() {
           }
         >
           <Row icon="checkmark-done-outline" text="Okundu işaretlerini temizle" value={String(read.length)} />
+        </Pressable>
+      </Card>
+
+      <Label>Gizlilik</Label>
+      <Card>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Ionicons name="analytics-outline" size={20} color={colors.accent} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>Kullanım istatistikleri</Text>
+            <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>Anonim; uygulamayı geliştirmemize yardım eder</Text>
+          </View>
+          <Switch value={analytics} onValueChange={setAnalytics} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" />
+        </View>
+        <View style={[styles.sep, { backgroundColor: colors.border }]} />
+        <Pressable onPress={() => WebBrowser.openBrowserAsync('https://orduhaber-99edd.web.app/gizlilik').catch(() => undefined)}>
+          <Row icon="document-text-outline" text="Gizlilik politikası" />
         </Pressable>
       </Card>
 

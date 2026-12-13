@@ -7,7 +7,7 @@ import { Text } from '../../components/Text';
 import { Button, Field } from '../../components/ui';
 import * as admin from '../../lib/admin';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 const PALETTE = ['#C62828', '#AD1457', '#6A1B9A', '#283593', '#1565C0', '#00838F', '#2E7D32', '#558B2F', '#EF6C00', '#4E342E', '#37474F', '#D7263D'];
 

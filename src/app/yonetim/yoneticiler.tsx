@@ -8,7 +8,7 @@ import { Text } from '../../components/Text';
 import { Button, Card, Field, SectionLabel } from '../../components/ui';
 import * as admin from '../../lib/admin';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 export default function AdminUsers() {
   return (
@@ -46,7 +46,7 @@ function Admins() {
         r === 'added' ? 'Yönetici eklendi' : 'Davet kaydedildi',
         r === 'added'
           ? `${email.trim()} artık yönetici. Uygulamayı yeniden açınca Yönetim bölümünü görür.`
-          : `${email.trim()} ile henüz giriş yapılmamış. Bu adresle ilk giriş yapıldığında otomatik olarak yönetici olur.`,
+          : `${email.trim()} ile henüz giriş yapılmamış. Bu Google hesabıyla ilk giriş yapıldığında otomatik olarak yönetici olur.`,
       );
       setEmail('');
       load();
@@ -120,7 +120,7 @@ function Admins() {
               autoCapitalize="none"
               keyboardType="email-address"
               placeholder="ornek@mail.com"
-              hint="Bu kişi kaynakları ve haberleri yönetebilir, başka yönetici ekleyebilir."
+              hint="Kişinin Google hesabının e-postası. Kaynakları ve haberleri yönetebilir, bildirim gönderebilir, başka yönetici ekleyebilir."
             />
             <Button label="Yönetici yap" icon="person-add-outline" disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} busy={busy} onPress={add} />
           </View>

@@ -1,4 +1,6 @@
 name: Android APK
+# APK (telefona doğrudan kurulum) ve AAB (Google Play yüklemesi) üretir.
+# İmza anahtarı Google Cloud Secret Manager'dan anahtarsız girişle (Workload Identity Federation) alınır.
 
 on:
   push:
@@ -7,6 +9,11 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+
+env:
+  WIF_PROVIDER: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+  WIF_SA: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
 
 concurrency:
   group: android-apk
@@ -37,22 +44,49 @@ jobs:
       - name: Kod kontrolü
         run: npx tsc --noEmit
 
+      - name: Sürüm kodunu artır
+        run: |
+          node -e "const f='app.json',j=require('./'+f);j.expo.android.versionCode=200+Number(process.env.RUN);require('fs').writeFileSync(f,JSON.stringify(j,null,2))"
+          node -e "console.log('versionCode', require('./app.json').expo.android.versionCode)"
+        env:
+          RUN: ${{ github.run_number }}
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: İmza anahtarını al
+        run: |
+          PW=$(gcloud secrets versions access latest --secret=android-upload-password --project=orduhaber-99edd)
+          echo "::add-mask::$PW"
+          gcloud secrets versions access latest --secret=android-upload-keystore --project=orduhaber-99edd | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "ORDU_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "ORDU_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          keytool -list -v -keystore "$RUNNER_TEMP/upload.jks" -storepass "$PW" | grep -E 'SHA1:' | head -1
+
       - name: Android projesini oluştur
         run: npx expo prebuild --platform android --no-install --clean
 
-      - name: APK derle
+      - name: APK ve AAB derle
         working-directory: android
-        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64 --no-daemon
+        run: ./gradlew assembleRelease bundleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64,x86 --no-daemon
 
-      - name: APK'yı adlandır
+      - name: Dosyaları adlandır
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/release/app-release.apk "dist/ordu-haber-${{ github.run_number }}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "dist/ordu-haber-${{ github.run_number }}.aab"
+          rm -f "$RUNNER_TEMP/upload.jks"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ordu-haber-apk
-          path: dist/*.apk
+          path: |
+            dist/*.apk
+            dist/*.aab
 
       - name: Sürüm yayınla (telefondan indirilebilir)
         uses: softprops/action-gh-release@v2
@@ -60,8 +94,11 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: Ordu Haber (derleme ${{ github.run_number }})
           body: |
-            Android test sürümü. Telefona indirip açın; "bilinmeyen kaynaklardan yükleme" izni istenebilir.
-          files: dist/*.apk
+            .apk: telefona doğrudan kurulum ("bilinmeyen kaynaklardan yükleme" izni istenebilir).
+            .aab: Google Play Console'a yüklenecek dosya.
+          files: |
+            dist/*.apk
+            dist/*.aab
           make_latest: true
 
   smoke-test:

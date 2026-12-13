@@ -18,8 +18,8 @@ import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
 
-export const REGION = 'europe-west3';
-export const DATABASE = 'haber';
+const REGION = 'europe-west3';
+const DATABASE = 'haber';
 
 setGlobalOptions({ region: REGION, maxInstances: 5 });
 initializeApp();
@@ -244,11 +244,18 @@ async function updateSourceCounts(ref, extra = {}) {
 }
 
 async function runFetch({ force = false, all = false, source } = {}) {
-  let q = db.collection('sources');
-  const snap = source ? await q.where('__name__', '==', db.collection('sources').doc(source)).get() : all ? await q.get() : await q.where('active', '==', true).get();
-  const todo = snap.docs.filter((d) => force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS);
+  const col = db.collection('sources');
+  let docs;
+  if (source) {
+    const d = await col.doc(source).get();
+    if (!d.exists) throw new HttpsError('not-found', 'Kaynak bulunamadı');
+    docs = [d];
+  } else {
+    docs = (all ? await col.get() : await col.where('active', '==', true).get()).docs;
+  }
+  const todo = docs.filter((d) => force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS);
   const results = await Promise.all(todo.map(fetchSource));
-  return { refreshed: results.length, skipped: snap.size - todo.length, results };
+  return { refreshed: results.length, skipped: docs.length - todo.length, results };
 }
 
 async function cleanup() {
@@ -294,12 +301,18 @@ export const claimAdmin = onCall(callOpts, async (req) => {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Giriş yapmalısın');
   const { uid, token } = req.auth;
   const email = (token.email ?? '').toLowerCase();
-  await db.collection('users').doc(uid).set(
-    { email, name: token.name ?? null, photoUrl: token.picture ?? null, lastLoginAt: FieldValue.serverTimestamp(), createdAt: FieldValue.serverTimestamp() },
-    { mergeFields: ['email', 'name', 'photoUrl', 'lastLoginAt'] },
-  );
   const userRef = db.collection('users').doc(uid);
-  if (!(await userRef.get()).get('createdAt')) await userRef.update({ createdAt: FieldValue.serverTimestamp() });
+  const existing = await userRef.get();
+  await userRef.set(
+    {
+      email,
+      name: token.name ?? null,
+      photoUrl: token.picture ?? null,
+      lastLoginAt: FieldValue.serverTimestamp(),
+      ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+    },
+    { merge: true },
+  );
   if (email && token.email_verified) {
     const pending = db.collection('pendingAdmins').doc(email);
     const p = await pending.get();
@@ -377,7 +390,7 @@ async function sendHeadline({ title, body, articleId, imageUrl }) {
     topic: NOTIFY_TOPIC,
     notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data: articleId ? { articleId } : {},
-    android: { priority: 'high', notification: { channelId: 'manset', color: '#D7263D', ...(imageUrl ? { imageUrl } : {}) } },
+    android: { priority: 'high', notification: { color: '#D7263D', ...(imageUrl ? { imageUrl } : {}) } },
     apns: { payload: { aps: { sound: 'default' } }, ...(imageUrl ? { fcmOptions: { imageUrl } } : {}) },
   };
   return getMessaging().send(message);

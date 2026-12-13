@@ -11,7 +11,7 @@ import * as admin from '../../lib/admin';
 import { useSources } from '../../lib/hooks';
 import { timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 type Filter = 'all' | 'pinned' | 'hidden';
 const FILTERS: { id: Filter; label: string }[] = [
@@ -59,7 +59,7 @@ function ArticlesList() {
     if (!more || !items?.length) return;
     setMore(false);
     try {
-      const rows = await admin.articles({ filter, search, before: items[items.length - 1].published_at });
+      const rows = await admin.articles({ filter, search, afterId: items[items.length - 1].id });
       setItems((prev) => [...(prev ?? []), ...rows.filter((r) => !prev?.some((p) => p.id === r.id))]);
       setMore(rows.length === 40);
     } catch {
@@ -84,6 +84,22 @@ function ArticlesList() {
           }
         },
       },
+      ...(pinned
+        ? []
+        : [
+            {
+              text: 'Manşet + bildirim gönder',
+              onPress: async () => {
+                try {
+                  await admin.setPinned(a.id, true, true);
+                  patch(a.id, { pinned_at: new Date().toISOString(), is_hidden: false });
+                  Alert.alert('Gönderildi', 'Haber manşete sabitlendi ve bildirim gönderildi.');
+                } catch (e) {
+                  Alert.alert('Yapılamadı', errorText(e));
+                }
+              },
+            },
+          ]),
       {
         text: a.is_hidden ? 'Yeniden göster' : 'Gizle',
         style: a.is_hidden ? 'default' : 'destructive',

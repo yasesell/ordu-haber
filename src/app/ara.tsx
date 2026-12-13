@@ -6,9 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, RowCard } from '../components/cards';
 import { Text, TextInput } from '../components/Text';
 import { useSources } from '../lib/hooks';
-import { fetchArticles, type Article } from '../lib/news';
+import { searchArticles, type Article } from '../lib/news';
 import { useApp } from '../lib/store';
-import { errorText } from '../lib/supabase';
+import { errorText } from '../lib/firebase';
 
 const SUGGESTIONS = ['Fatsa', 'Ünye', 'Altınordu', 'Fındık', 'Orduspor', 'Belediye', 'Boztepe', 'Kaza'];
 
@@ -31,7 +31,7 @@ export default function SearchScreen() {
     const id = ++req.current;
     setLoading(true);
     const t = setTimeout(() => {
-      fetchArticles({ search: term, limit: 40 })
+      searchArticles(term)
         .then((rows) => id === req.current && (setResults(rows), setError(null)))
         .catch((e) => id === req.current && setError(errorText(e)))
         .finally(() => id === req.current && setLoading(false));

@@ -8,7 +8,7 @@ import { Text } from '../../components/Text';
 import * as admin from '../../lib/admin';
 import { initials, timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
-import { errorText } from '../../lib/supabase';
+import { errorText } from '../../lib/firebase';
 
 export default function AdminSources() {
   return (
