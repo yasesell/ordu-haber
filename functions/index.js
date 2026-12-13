@@ -297,7 +297,7 @@ const callOpts = { cors: true, invoker: 'public' };
 export const fetchFeeds = onSchedule({ schedule: 'every 15 minutes', timeZone: 'Europe/Istanbul', timeoutSeconds: 300, memory: '512MiB' }, async () => {
   const r = await runFetch({ force: true });
   const removed = await cleanup();
-  logger.info('RSS güncellendi', { refreshed: r.refreshed, ok: r.results.filter((x) => x.ok).length, removed });
+  logger.info('RSS güncellendi', { refreshed: r.refreshed, ok: r.results.filter((x) => x.ok).length, removed, fresh: r.fresh, auto: r.auto });
 });
 
 // ---------------------------------------------------------------- herkese açık
