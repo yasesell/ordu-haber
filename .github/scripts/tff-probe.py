@@ -14,6 +14,8 @@ for url in sys.argv[1:]:
             print('GRUP', html.unescape(m.group(1))[:160], '—', txt)
     for m in re.finditer(r'(__doPostBack\([^)]*\))[^>]*>(?:<[^>]+>)*([^<]{2,30})', body):
         if re.search(r'Beyaz|K[ıi]rm[ıi]z[ıi]|Grup', m.group(2)): print('POSTBACK', m.group(1)[:160], '—', m.group(2))
+    for m in re.finditer(r'<option[^>]*value="([^"]*)"[^>]*>([^<]*)</option>', body):
+        if re.search(r'Lig', m.group(2)): print('SECENEK', m.group(1)[:120], '—', m.group(2).strip())
     n = 0
     for tr in re.findall(r'<tr[^>]*>(.*?)</tr>', body, re.S):
         cells = [html.unescape(re.sub(r'<[^>]+>', ' ', c)).split() for c in re.findall(r'<td[^>]*>(.*?)</td>', tr, re.S)]
