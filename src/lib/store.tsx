@@ -35,11 +35,55 @@ type Persisted = {
   analytics: boolean;
   /** İlçem: ana akışın süzüldüğü ilçe (null = tüm Ordu) */
   ilce: string | null;
+  /** Son dakika bildirimleri: tüm Ordu mu, yalnızca seçilen ilçeler mi (en fazla 3) */
+  notifyMode: 'all' | 'ilce';
+  notifyIlceler: string[];
+  /** Son dakikada istenmeyen kategoriler */
+  notifyMuted: string[];
+  /** Şu an abone olunan konular (değişiklikleri bulmak için) */
+  topics: string[];
+  /** İlk açılış tanıtımı gösterildi mi */
+  welcomed: boolean;
 };
 
 const KEY = 'ordu-haber:v1';
-const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [], notify: null, analytics: true, ilce: null };
-const TOPIC = 'manset';
+const DEFAULTS: Persisted = {
+  theme: 'system',
+  textScale: 1,
+  bookmarks: [],
+  hidden: [],
+  read: [],
+  notify: null,
+  analytics: true,
+  ilce: null,
+  notifyMode: 'all',
+  notifyIlceler: [],
+  notifyMuted: [],
+  topics: [],
+  welcomed: false,
+};
+
+/** Bildirim kategorileri (sunucudaki functions/topics.js ile aynı adlandırma) */
+export const NOTIFY_CATEGORIES = ['Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat', 'Vefat'];
+const foldTopic = (c: string) =>
+  c
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ç/g, 'c')
+    .replace(/ğ/g, 'g')
+    .replace(/ı/g, 'i')
+    .replace(/ö/g, 'o')
+    .replace(/ş/g, 's')
+    .replace(/ü/g, 'u')
+    .replace(/[^a-z0-9]+/g, '-');
+const LEGACY_TOPIC = 'manset';
+
+/** Tercihlere göre abone olunması gereken konular */
+function wantedTopics(s: Persisted): string[] {
+  if (!s.notify) return [];
+  const places = s.notifyMode === 'ilce' && s.notifyIlceler.length ? s.notifyIlceler.map((i) => `sd-ilce-${i}`) : ['sd-tum'];
+  const cats = NOTIFY_CATEGORIES.filter((c) => !s.notifyMuted.includes(c)).map((c) => `sd-kat-${foldTopic(c)}`);
+  return ['genel', ...places, ...cats];
+}
 const ADMIN_TOPIC = 'yonetim';
 
 /** role: 'admin' tam yetkili, 'editor' haber düzenler; isAdmin = panele girebilir */
@@ -67,6 +111,8 @@ type Ctx = Persisted & {
   setNotify: (on: boolean) => Promise<boolean>;
   setAnalytics: (on: boolean) => void;
   setIlce: (ilce: string | null) => void;
+  setNotifyPrefs: (p: Partial<Pick<Persisted, 'notifyMode' | 'notifyIlceler' | 'notifyMuted'>>) => void;
+  finishWelcome: () => void;
 };
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -127,20 +173,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCrashlyticsCollectionEnabled(getCrashlytics(), true).catch(() => undefined);
   }, [ready, state.analytics]);
 
-  // Manşet bildirimleri: ilk açılışta bir kez sorulur, sonra tercihe göre konuya abone olunur
+  // Bildirim konuları: tercihler değişince eksik konulara abone ol, fazlalardan çık.
+  // İzin ilk açılıştaki tanıtım ekranında istenir (bkz. Welcome).
+  const wanted = wantedTopics(state).join(',');
   useEffect(() => {
     if (!ready) return;
+    let alive = true;
     (async () => {
-      if (state.notify === null) {
-        const ok = await askNotificationPermission().catch(() => false);
-        setState((s) => ({ ...s, notify: ok }));
-        if (ok) await subscribeToTopic(getMessaging(), TOPIC).catch(() => undefined);
-      } else if (state.notify) {
-        await subscribeToTopic(getMessaging(), TOPIC).catch(() => undefined);
+      const m = getMessaging();
+      // Eski sürümün tek konusu: yeni sürüm ilçe/kategori konularını kullanır
+      await unsubscribeFromTopic(m, LEGACY_TOPIC).catch(() => undefined);
+      const next = wanted ? wanted.split(',') : [];
+      const prev = stateRef.current.topics;
+      const ok: string[] = [];
+      for (const t of next) {
+        if (prev.includes(t)) ok.push(t);
+        else if (await subscribeToTopic(m, t).then(() => true, () => false)) ok.push(t);
       }
+      for (const t of prev) if (!next.includes(t)) await unsubscribeFromTopic(m, t).catch(() => undefined);
+      if (alive) setState((s) => ({ ...s, topics: ok }));
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+    return () => {
+      alive = false;
+    };
+  }, [ready, wanted]);
 
   // Oturum
   useEffect(() => {
@@ -272,14 +328,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setNotify: async (on) => {
         if (on) {
           const ok = await askNotificationPermission().catch(() => false);
-          if (!ok) return false;
-          await subscribeToTopic(getMessaging(), TOPIC);
-        } else {
-          await unsubscribeFromTopic(getMessaging(), TOPIC).catch(() => undefined);
+          update((s) => ({ ...s, notify: ok, welcomed: true }));
+          return ok;
         }
-        update((s) => ({ ...s, notify: on }));
+        update((s) => ({ ...s, notify: false, welcomed: true }));
         return true;
       },
+      setNotifyPrefs: (p) => update((s) => ({ ...s, ...p, notifyIlceler: (p.notifyIlceler ?? s.notifyIlceler).slice(0, 3) })),
+      finishWelcome: () => update((s) => ({ ...s, welcomed: true })),
       setAnalytics: (on) => update((s) => ({ ...s, analytics: on })),
       setIlce: (ilce) => update((s) => ({ ...s, ilce })),
     };

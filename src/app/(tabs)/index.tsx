@@ -9,6 +9,7 @@ import { Text } from '../../components/Text';
 import { useFeed, useSources } from '../../lib/hooks';
 import { FEED_TABS, initials, todayLabel } from '../../lib/news';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
+import { groupSimilar } from '../../lib/similar';
 import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 
@@ -23,10 +24,12 @@ export default function FeedScreen() {
   const feed = useFeed({ category, hidden, enabled: ready, withPinned: category === 'Tümü' && !district, ilce: district });
 
   // İlk 6 haber: 1 manşet + 5'li yan şerit; geri kalanı liste
-  const split = feed.items.length >= 9;
-  const hero = feed.items[0];
-  const rail = split ? feed.items.slice(1, 6) : [];
-  const rows = useMemo(() => feed.items.slice(split ? 6 : 1), [feed.items, split]);
+  // Aynı olayı anlatan haberler tek kartta (diğer kaynaklar haber sayfasında listelenir)
+  const items = useMemo(() => groupSimilar(feed.items), [feed.items]);
+  const split = items.length >= 9;
+  const hero = items[0];
+  const rail = split ? items.slice(1, 6) : [];
+  const rows = useMemo(() => items.slice(split ? 6 : 1), [items, split]);
   const visibleSources = sources.filter((s) => !hidden.includes(s.id));
 
   const header = (

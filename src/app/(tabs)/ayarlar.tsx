@@ -9,7 +9,8 @@ import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
 import { Button, ListRow } from '../../components/ui';
 import { privacyOptionsRequired, showPrivacyOptions } from '../../lib/ads';
-import { useApp, type ThemeMode } from '../../lib/store';
+import { NOTIFY_CATEGORIES, useApp, type ThemeMode } from '../../lib/store';
+import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { errorText } from '../../lib/firebase';
 
 const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -23,8 +24,15 @@ export default function SettingsScreen() {
   useEffect(() => {
     privacyOptionsRequired().then(setAdPrivacy);
   }, []);
-  const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount, notify, setNotify, analytics, setAnalytics } =
-    useApp();
+  const {
+    colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount,
+    notify, setNotify, analytics, setAnalytics, notifyMode, notifyIlceler, notifyMuted, setNotifyPrefs,
+  } = useApp();
+  const toggleNotifyIlce = (id: string) => {
+    if (notifyIlceler.includes(id)) setNotifyPrefs({ notifyIlceler: notifyIlceler.filter((x) => x !== id) });
+    else if (notifyIlceler.length >= 3) Alert.alert('En fazla 3 ilçe', 'Bildirim için en fazla 3 ilçe seçebilirsin.');
+    else setNotifyPrefs({ notifyIlceler: [...notifyIlceler, id] });
+  };
 
   const toggleNotify = async (on: boolean) => {
     const ok = await setNotify(on).catch(() => false);
@@ -119,11 +127,61 @@ export default function SettingsScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           <Ionicons name="notifications-outline" size={20} color={colors.accent} />
           <View style={{ flex: 1 }}>
-            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>Manşet bildirimleri</Text>
-            <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>Önemli haberlerde telefonuna bildirim gelir</Text>
+            <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>Son dakika bildirimleri</Text>
+            <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>Önemli haberlerde telefonuna bildirim gelir (günde en fazla birkaç tane)</Text>
           </View>
           <Switch value={!!notify} onValueChange={toggleNotify} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" />
         </View>
+        {notify ? (
+          <View style={{ marginTop: 14, gap: 12 }}>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              {([['all', 'Tüm Ordu'], ['ilce', 'Seçtiğim ilçeler']] as const).map(([id, label]) => {
+                const on = notifyMode === id;
+                return (
+                  <Pressable key={id} onPress={() => setNotifyPrefs({ notifyMode: id })} style={[styles.seg, { backgroundColor: on ? colors.accent : colors.surface2 }]} accessibilityState={{ selected: on }}>
+                    <Text style={{ color: on ? '#fff' : colors.text, fontWeight: '700', fontSize: 13.5 }}>{label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {notifyMode === 'ilce' && (
+              <View>
+                <Text style={{ color: colors.muted, fontSize: 12.5, marginBottom: 8 }}>
+                  {notifyIlceler.length ? `Seçili: ${notifyIlceler.map((i) => DISTRICTS[i]).join(', ')}` : 'En fazla 3 ilçe seç. Seçmezsen tüm Ordu’nun son dakikaları gelir.'}
+                </Text>
+                <View style={styles.wrap}>
+                  {DISTRICT_LIST.map((d) => {
+                    const on = notifyIlceler.includes(d.id);
+                    return (
+                      <Pressable key={d.id} onPress={() => toggleNotifyIlce(d.id)} style={[styles.pill, { backgroundColor: on ? colors.accent : colors.surface2 }]} accessibilityState={{ selected: on }}>
+                        <Text style={{ color: on ? '#fff' : colors.textSoft, fontWeight: '700', fontSize: 13 }}>{d.name}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+            <View>
+              <Text style={{ color: colors.muted, fontSize: 12.5, marginBottom: 8 }}>Hangi konularda bildirim gelsin?</Text>
+              <View style={styles.wrap}>
+                {NOTIFY_CATEGORIES.map((c) => {
+                  const on = !notifyMuted.includes(c);
+                  return (
+                    <Pressable
+                      key={c}
+                      onPress={() => setNotifyPrefs({ notifyMuted: on ? [...notifyMuted, c] : notifyMuted.filter((x) => x !== c) })}
+                      style={[styles.pill, { backgroundColor: on ? colors.accentSoft : colors.surface2 }]}
+                      accessibilityState={{ selected: on }}
+                    >
+                      {on ? <Ionicons name="checkmark" size={13} color={colors.accent} /> : null}
+                      <Text style={{ color: on ? colors.accent : colors.muted, fontWeight: '700', fontSize: 13 }}>{c}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+        ) : null}
       </Card>
 
       <Label>Görünüm</Label>
@@ -232,6 +290,8 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   card: { marginHorizontal: 16, padding: 14, borderRadius: 18 },
   seg: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 12 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999 },
   avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   round: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   sep: { height: StyleSheet.hairlineWidth, marginVertical: 10 },

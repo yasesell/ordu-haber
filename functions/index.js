@@ -20,6 +20,8 @@ import { XMLParser } from 'fast-xml-parser';
 import { CATEGORIES, classify } from './category.js';
 import { inQuiet, istParts, matchRule } from './notify-rules.js';
 import { DISTRICTS, locality } from './locality.js';
+import { breakingCondition, GENERAL_TOPIC, LEGACY_TOPIC } from './topics.js';
+import { mergeServices } from './services.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -30,7 +32,6 @@ const db = getFirestore(DATABASE);
 
 const KEEP_DAYS = 45;
 const THROTTLE_MS = 5 * 60_000;
-const NOTIFY_TOPIC = 'manset';
 
 // ---------------------------------------------------------------- yardımcılar
 
@@ -289,6 +290,11 @@ async function runFetch({ force = false, all = false, source } = {}) {
   const todo = docs.filter((d) => force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS);
   const fresh = [];
   const results = await Promise.all(todo.map((d) => fetchSource(d, fresh)));
+  try {
+    await updateServices(fresh);
+  } catch (e) {
+    logger.error('Bugün kartları güncellenemedi', e);
+  }
   let auto = null;
   try {
     auto = await autoNotify(fresh);
@@ -296,6 +302,14 @@ async function runFetch({ force = false, all = false, source } = {}) {
     logger.error('Otomatik bildirim hatası', e);
   }
   return { refreshed: results.length, skipped: docs.length - todo.length, results, fresh: fresh.length, auto };
+}
+
+/** Fındık fiyatı ve kesinti duyurularını "services/today" belgesine işler (uygulama tek okumayla alır) */
+async function updateServices(fresh) {
+  const ref = db.collection('services').doc('today');
+  const cur = (await ref.get()).data() ?? {};
+  const next = mergeServices(cur, fresh);
+  if (next) await ref.set({ ...next, updatedAt: FieldValue.serverTimestamp() });
 }
 
 async function cleanup() {
@@ -508,7 +522,7 @@ async function autoNotify(fresh) {
   if (ok !== true) return { skipped: ok };
   const a = pick.a;
   const title = `${s.titlePrefix || 'Son dakika'} · ${a.sourceName}`.slice(0, 80);
-  await sendHeadline({ title, body: a.title, articleId: a.id, imageUrl: a.imageUrl ?? undefined });
+  await sendHeadline({ title, body: a.title, articleId: a.id, imageUrl: a.imageUrl ?? undefined, condition: breakingCondition(a) });
   await db.collection('articles').doc(a.id).update({ notifiedAt: FieldValue.serverTimestamp() });
   await db.collection('notifications').add({ title, body: a.title, articleId: a.id, auto: true, reason: pick.why, sentBy: null, sentAt: FieldValue.serverTimestamp() });
   logger.info('Otomatik bildirim gönderildi', { id: a.id, why: pick.why });
@@ -518,15 +532,19 @@ async function autoNotify(fresh) {
 /** Elle gönderimler de aralık sayacını başlatır (art arda iki bildirim gitmesin) */
 const markManualSend = () => notifyStateRef().set({ lastAt: Date.now() }, { merge: true });
 
-async function sendHeadline({ title, body, articleId, imageUrl }) {
-  const message = {
-    topic: NOTIFY_TOPIC,
+/**
+ * Bildirim gönderir. Eski uygulama sürümleri "manset" konusundadır, onlara her zaman gider.
+ * Yeni sürüm: `condition` verilirse (son dakika: ilçe + kategori) ona, yoksa "genel" konusuna.
+ */
+async function sendHeadline({ title, body, articleId, imageUrl, condition }) {
+  const base = {
     notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data: articleId ? { articleId } : {},
     android: { priority: 'high', notification: { color: '#6B21A8', ...(imageUrl ? { imageUrl } : {}) } },
     apns: { payload: { aps: { sound: 'default' } }, ...(imageUrl ? { fcmOptions: { imageUrl } } : {}) },
   };
-  return getMessaging().send(message);
+  await getMessaging().send({ ...base, topic: LEGACY_TOPIC });
+  return getMessaging().send(condition ? { ...base, condition } : { ...base, topic: GENERAL_TOPIC });
 }
 
 /** Manşete sabitler (aynı anda tek manşet). notify: true ise abonelere bildirim gönderir. */

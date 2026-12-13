@@ -10,6 +10,7 @@ import { EmptyState, RowCard, SourceBadge } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
 import { cached, fetchArticle, fetchArticles, fullDate, type Article } from '../../lib/news';
+import { similarTo } from '../../lib/similar';
 import * as admin from '../../lib/admin';
 import { ArticleAd, onArticleOpened } from '../../lib/ads';
 import { useApp } from '../../lib/store';
@@ -110,6 +111,17 @@ export default function ArticleScreen() {
             <Ionicons name="open-outline" size={20} color={colors.accent} />
           </Pressable>
         </View>
+
+        {similarTo(a.id).length > 0 && (
+          <View>
+            <Text style={{ color: colors.text, fontSize: 19, fontWeight: '800', paddingHorizontal: 16, marginTop: 14, marginBottom: 4 }}>
+              Bu haber diğer kaynaklarda
+            </Text>
+            {similarTo(a.id).map((m) => (
+              <RowCard key={m.id} a={m} source={map[m.source_id]} />
+            ))}
+          </View>
+        )}
 
         <ArticleAd />
 

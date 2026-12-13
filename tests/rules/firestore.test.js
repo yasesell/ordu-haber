@@ -27,6 +27,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'users/ali/bookmarks/visible1'), { article: { id: 'visible1' }, createdAt: new Date() });
     await setDoc(doc(db, 'config/notify'), { autoEnabled: true });
     await setDoc(doc(db, 'auditLog/x'), { action: 'source.add' });
+    await setDoc(doc(db, 'services/today'), { kesintiler: [] });
   });
 });
 
@@ -67,4 +68,9 @@ test('yönetici listesi ve sunucu koleksiyonları kapalı', async () => {
   await assertFails(setDoc(doc(user('ali'), 'admins/ali'), { role: 'admin' }));
   await assertFails(getDoc(doc(user('yonetici'), 'config/notify')));
   await assertFails(getDoc(doc(user('yonetici'), 'auditLog/x')));
+});
+
+test('bugün kartları herkese açık, yazma kapalı', async () => {
+  await assertSucceeds(getDoc(doc(anon(), 'services/today')));
+  await assertFails(setDoc(doc(user('yonetici'), 'services/today'), { kesintiler: [] }));
 });

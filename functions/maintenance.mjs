@@ -4,6 +4,7 @@ import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { classify } from './category.js';
 import { locality } from './locality.js';
+import { mergeServices } from './services.js';
 
 initializeApp({ projectId: 'orduhaber-99edd' });
 const db = getFirestore('haber');
@@ -63,6 +64,16 @@ if (task === 'recategorize') {
   const ulusal = snap.docs.filter((d) => !locality({ title: d.get('title'), summary: d.get('summary') ?? '', labels: d.get('labels') ?? [], sourceDistrict: srcIlce[d.get('sourceId')] }).yerel);
   console.log('Ulusal sayılan örnekler:');
   for (const d of ulusal.slice(0, 15)) console.log(`  [${d.get('sourceId')}] ${d.get('title').slice(0, 90)}`);
+} else if (task === 'services') {
+  // Son 7 günün haberlerinden "bugün" belgesini baştan kur
+  const since = new Date(Date.now() - 7 * 86_400_000);
+  const snap = await db.collection('articles').where('publishedAt', '>', since).get();
+  const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => a.visible);
+  const next = mergeServices({}, rows) ?? { findik: null, kesintiler: [] };
+  await db.collection('services').doc('today').set({ ...next, updatedAt: new Date() });
+  console.log('Fındık:', next.findik?.title ?? '-', JSON.stringify(next.findik?.prices ?? []));
+  console.log('Kesintiler:', next.kesintiler.length);
+  for (const k of next.kesintiler) console.log(`  [${k.kind}] ${k.title}`);
 } else {
   console.error('Bilinmeyen iş:', task);
   process.exit(1);

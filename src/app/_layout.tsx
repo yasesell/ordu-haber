@@ -12,6 +12,7 @@ import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
+import { Welcome } from '../components/Welcome';
 import { initAds } from '../lib/ads';
 import { startAppCheck } from '../lib/firebase';
 import { AppProvider, useApp } from '../lib/store';
@@ -73,6 +74,7 @@ function Root() {
         <Stack.Screen name="ara" options={{ animation: 'fade' }} />
         <Stack.Screen name="giris" options={{ presentation: 'modal' }} />
       </Stack>
+      <Welcome />
     </>
   );
 }

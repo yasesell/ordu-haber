@@ -5,6 +5,7 @@ import { router } from 'expo-router';
 import React, { memo } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { initials, timeAgo, type Article, type Source } from '../lib/news';
+import { similarTo } from '../lib/similar';
 import { useApp } from '../lib/store';
 import { categoryColors } from '../lib/theme';
 import { Text } from './Text';
@@ -95,6 +96,9 @@ export const RowCard = memo(function RowCard({ a, source }: { a: Article; source
         </Text>
         <View style={styles.metaRow}>
           <Text style={{ color: colors.muted, fontSize: 12 }}>{timeAgo(a.published_at)}</Text>
+          {similarTo(a.id).length ? (
+            <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>· +{similarTo(a.id).length} kaynak</Text>
+          ) : null}
           {a.category && a.category !== 'Gündem' ? (
             <Text style={{ color: categoryColors[a.category] ?? colors.muted, fontSize: 12, fontWeight: '700' }}>· {a.category}</Text>
           ) : null}
