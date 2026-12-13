@@ -1,0 +1,12 @@
+{
+  "name": "ordu-haber-functions",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "dependencies": {
+    "fast-xml-parser": "^4.5.0",
+    "firebase-admin": "^14.6.0",
+    "firebase-functions": "^7.4.0"
+  }
+}
