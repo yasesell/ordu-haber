@@ -12,6 +12,7 @@ import { Alert, Pressable, ScrollView, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
+import { initAds } from '../lib/ads';
 import { AppProvider, useApp } from '../lib/store';
 
 // Uygulama kapalıyken gelen bildirimler: sistem gösterir, burada iş yok
@@ -28,6 +29,10 @@ function Root() {
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(colors.bg).catch(() => undefined);
   }, [colors.bg]);
+
+  useEffect(() => {
+    initAds();
+  }, []);
 
   // Ekran istatistiği (kullanıcı kapatmışsa Firebase göndermez)
   useEffect(() => {

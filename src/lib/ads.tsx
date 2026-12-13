@@ -1,0 +1,124 @@
+// AdMob reklamları: izin (UMP), banner'lar ve seyrek geçiş reklamı.
+// Geliştirme derlemesinde Google'ın test reklamları gösterilir; gerçek kimlikler yalnızca sürüm derlemesinde.
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import mobileAds, {
+  AdsConsent,
+  AdEventType,
+  BannerAd,
+  BannerAdSize,
+  InterstitialAd,
+  TestIds,
+} from 'react-native-google-mobile-ads';
+
+const REAL = {
+  feed: 'ca-app-pub-8120873568118403/6103304415', // Akış arası banner
+  article: 'ca-app-pub-8120873568118403/5560378934', // Haber altı banner
+  anchor: 'ca-app-pub-8120873568118403/6574077704', // Alt sabit banner
+  interstitial: 'ca-app-pub-8120873568118403/5879943132', // Haber geçiş
+};
+const ID = __DEV__
+  ? { feed: TestIds.BANNER, article: TestIds.BANNER, anchor: TestIds.ADAPTIVE_BANNER, interstitial: TestIds.INTERSTITIAL }
+  : REAL;
+
+/** Akışta kaç haberde bir reklam gösterilir */
+export const FEED_AD_EVERY = 7;
+/** Geçiş reklamı: en az bu kadar haber açıldıktan ve bu kadar süre geçtikten sonra */
+const INTERSTITIAL_EVERY = 5;
+const INTERSTITIAL_GAP_MS = 3 * 60_000;
+
+let ready = false;
+const listeners = new Set<(v: boolean) => void>();
+const setReady = (v: boolean) => {
+  ready = v;
+  listeners.forEach((l) => l(v));
+};
+
+/** Uygulama açılışında bir kez: izin formu (gerekliyse), ardından SDK başlatma. */
+export async function initAds() {
+  try {
+    await AdsConsent.gatherConsent();
+  } catch {
+    // İzin formu yüklenemezse önceki izin durumuyla devam edilir
+  }
+  try {
+    const { canRequestAds } = await AdsConsent.getConsentInfo();
+    if (!canRequestAds) return;
+    await mobileAds().initialize();
+    setReady(true);
+    loadInterstitial();
+  } catch {
+    // Reklam açılamazsa uygulama reklamsız çalışır
+  }
+}
+
+/** Ayarlar > Reklam tercihleri için: kullanıcı izin seçimini değiştirebilir mi? */
+export async function privacyOptionsRequired() {
+  try {
+    const info = await AdsConsent.getConsentInfo();
+    return info.privacyOptionsRequirementStatus === 'REQUIRED';
+  } catch {
+    return false;
+  }
+}
+export const showPrivacyOptions = () => AdsConsent.showPrivacyOptionsForm().catch(() => undefined);
+
+function useAdsReady() {
+  const [v, setV] = useState(ready);
+  useEffect(() => {
+    listeners.add(setV);
+    return () => {
+      listeners.delete(setV);
+    };
+  }, []);
+  return v;
+}
+
+function Banner({ unitId, size, style }: { unitId: string; size: BannerAdSize | string; style?: object }) {
+  const on = useAdsReady();
+  const [failed, setFailed] = useState(false);
+  if (!on || failed) return null;
+  return (
+    <View style={[{ alignItems: 'center' }, style]}>
+      <BannerAd unitId={unitId} size={size} onAdFailedToLoad={() => setFailed(true)} />
+    </View>
+  );
+}
+
+/** Akış listesinde haberler arasına giren banner */
+export const FeedAd = () => <Banner unitId={ID.feed} size={BannerAdSize.MEDIUM_RECTANGLE} style={{ marginVertical: 12 }} />;
+/** Haber detayının altında */
+export const ArticleAd = () => <Banner unitId={ID.article} size={BannerAdSize.MEDIUM_RECTANGLE} style={{ marginVertical: 16 }} />;
+/** Sekme çubuğunun üstünde sabit */
+export const AnchorAd = () => <Banner unitId={ID.anchor} size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER} />;
+
+// ---- Geçiş reklamı ----
+let interstitial: InterstitialAd | null = null;
+let loaded = false;
+let opens = 0;
+let lastShown = 0;
+
+function loadInterstitial() {
+  if (!ready) return;
+  interstitial = InterstitialAd.createForAdRequest(ID.interstitial);
+  loaded = false;
+  interstitial.addAdEventListener(AdEventType.LOADED, () => {
+    loaded = true;
+  });
+  interstitial.addAdEventListener(AdEventType.CLOSED, () => loadInterstitial());
+  interstitial.addAdEventListener(AdEventType.ERROR, () => {
+    loaded = false;
+    setTimeout(loadInterstitial, 60_000);
+  });
+  interstitial.load();
+}
+
+/** Haber açıldığında çağrılır; seyrek aralıklarla geçiş reklamı gösterir. */
+export function onArticleOpened() {
+  opens += 1;
+  const now = Date.now();
+  if (!ready || !loaded || !interstitial) return;
+  if (opens % INTERSTITIAL_EVERY !== 0 || now - lastShown < INTERSTITIAL_GAP_MS) return;
+  lastShown = now;
+  interstitial.show().catch(() => undefined);
+}

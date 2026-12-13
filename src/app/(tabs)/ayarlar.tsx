@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
 import { Button, ListRow } from '../../components/ui';
+import { privacyOptionsRequired, showPrivacyOptions } from '../../lib/ads';
 import { useApp, type ThemeMode } from '../../lib/store';
 import { errorText } from '../../lib/firebase';
 
@@ -18,6 +19,10 @@ const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphM
 ];
 
 export default function SettingsScreen() {
+  const [adPrivacy, setAdPrivacy] = useState(false);
+  useEffect(() => {
+    privacyOptionsRequired().then(setAdPrivacy);
+  }, []);
   const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount, notify, setNotify, analytics, setAnalytics } =
     useApp();
 
@@ -183,6 +188,14 @@ export default function SettingsScreen() {
           <Switch value={analytics} onValueChange={setAnalytics} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" />
         </View>
         <View style={[styles.sep, { backgroundColor: colors.border }]} />
+        {adPrivacy && (
+          <>
+            <Pressable onPress={showPrivacyOptions}>
+              <Row icon="megaphone-outline" text="Reklam tercihleri" />
+            </Pressable>
+            <View style={[styles.sep, { backgroundColor: colors.border }]} />
+          </>
+        )}
         <Pressable onPress={() => WebBrowser.openBrowserAsync('https://orduhaber-99edd.web.app/gizlilik').catch(() => undefined)}>
           <Row icon="document-text-outline" text="Gizlilik politikası" />
         </Pressable>

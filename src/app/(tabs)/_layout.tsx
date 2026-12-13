@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Tabs } from 'expo-router';
+import { BottomTabBar, Tabs } from 'expo-router/tabs';
 import React from 'react';
 import type { ColorValue } from 'react-native';
+import { AnchorAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 import { fonts } from '../../lib/theme';
 
@@ -18,6 +19,12 @@ export default function TabsLayout() {
   const { colors } = useApp();
   return (
     <Tabs
+      tabBar={(props) => (
+        <>
+          <AnchorAd />
+          <BottomTabBar {...props} />
+        </>
+      )}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.accent,

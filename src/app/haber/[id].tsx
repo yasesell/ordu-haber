@@ -11,6 +11,7 @@ import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
 import { cached, fetchArticle, fetchArticles, fullDate, type Article } from '../../lib/news';
 import * as admin from '../../lib/admin';
+import { ArticleAd, onArticleOpened } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 import { errorText } from '../../lib/firebase';
 import { categoryColors } from '../../lib/theme';
@@ -27,6 +28,7 @@ export default function ArticleScreen() {
   useEffect(() => {
     if (!id) return;
     markRead(id);
+    onArticleOpened();
     if (!a) fetchArticle(id).then(setA).catch((e) => setError(errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
@@ -108,6 +110,8 @@ export default function ArticleScreen() {
             <Ionicons name="open-outline" size={20} color={colors.accent} />
           </Pressable>
         </View>
+
+        <ArticleAd />
 
         {more.length > 0 && (
           <View>

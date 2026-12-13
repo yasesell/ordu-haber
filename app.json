@@ -60,7 +60,16 @@
       "@react-native-firebase/crashlytics",
       "@react-native-google-signin/google-signin",
       "./plugins/withReleaseSigning",
-      "./plugins/withKotlinMetadataFix"
+      "./plugins/withKotlinMetadataFix",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-8120873568118403~3445351480",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true,
+          "userTrackingUsageDescription": "Sana daha uygun reklamlar gösterebilmek için bu izin kullanılır."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

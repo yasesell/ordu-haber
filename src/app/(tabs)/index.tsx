@@ -8,6 +8,7 @@ import { EmptyState, HeroCard, MiniCard, RowCard } from '../../components/cards'
 import { Text } from '../../components/Text';
 import { useFeed, useSources } from '../../lib/hooks';
 import { CATEGORIES, initials, todayLabel } from '../../lib/news';
+import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
 
 export default function FeedScreen() {
@@ -94,7 +95,12 @@ export default function FeedScreen() {
       style={{ flex: 1, backgroundColor: colors.bg }}
       data={rows}
       keyExtractor={(a) => a.id}
-      renderItem={({ item }) => <RowCard a={item} source={map[item.source_id]} />}
+      renderItem={({ item, index }) => (
+        <>
+          <RowCard a={item} source={map[item.source_id]} />
+          {(index + 1) % FEED_AD_EVERY === 0 && <FeedAd />}
+        </>
+      )}
       ListHeaderComponent={header}
       ListEmptyComponent={
         feed.loading ? (
