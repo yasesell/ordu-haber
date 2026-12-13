@@ -10,6 +10,7 @@ on:
       - '.github/workflows/diag.yml'
       - '.github/scripts/rss-probe.py'
       - '.github/workflows/audit.yml'
+      - '.github/workflows/maintenance.yml'
       - 'functions/**'
       - 'hosting/**'
       - 'firestore.*'

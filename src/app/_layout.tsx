@@ -19,6 +19,10 @@ import { AppProvider, useApp } from '../lib/store';
 setBackgroundMessageHandler(getMessaging(), async () => undefined);
 
 const openArticleFrom = (data?: Record<string, unknown>) => {
+  if (data?.type === 'source') {
+    router.push('/yonetim/kaynaklar');
+    return;
+  }
   const id = typeof data?.articleId === 'string' ? data.articleId : undefined;
   if (id) router.push({ pathname: '/haber/[id]', params: { id } });
 };

@@ -38,7 +38,7 @@ export type Source = {
   latest_at: string | null;
 };
 
-export const CATEGORIES = ['Tümü', 'Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat'];
+export const CATEGORIES = ['Tümü', 'Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat', 'Vefat'];
 export const PAGE = 25;
 
 type Snap = Awaited<ReturnType<typeof getDoc>>;
@@ -97,25 +97,38 @@ export async function fetchSources(): Promise<Source[]> {
     .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name, 'tr'));
 }
 
-export async function fetchArticles(opts: {
+export async function fetchArticles(opts: Parameters<typeof fetchArticlesPage>[0]): Promise<Article[]> {
+  return (await fetchArticlesPage(opts)).rows;
+}
+
+/**
+ * Bir sayfa haber. Okurun gizlediği kaynaklar telefonda süzülür; süzme sonrası sayfa boş kalırsa
+ * bir sonraki sayfaya geçilir. `done`, sunucuda daha haber kalmadığını söyler (süzülmüş sayıya bakmaz).
+ */
+export async function fetchArticlesPage(opts: {
   category?: string;
   sourceId?: string;
   /** Sayfalama: bu haberden sonrakileri getir */
   afterId?: string;
   hidden?: string[];
   limit?: number;
-}): Promise<Article[]> {
-  const parts: Constraint[] = [where('visible', '==', true)];
-  if (opts.category && opts.category !== 'Tümü') parts.push(where('category', '==', opts.category));
-  if (opts.sourceId) parts.push(where('sourceId', '==', opts.sourceId));
-  parts.push(orderBy('publishedAt', 'desc'));
-  const cursor = opts.afterId ? cursors.get(opts.afterId) : undefined;
-  if (cursor) parts.push(startAfter(cursor));
-  parts.push(limit(opts.limit ?? PAGE));
-  const snap = await getDocs(query(collection(db(), 'articles'), ...parts));
-  const rows = remember(snap.docs);
-  // Kullanıcının gizlediği kaynaklar telefonda süzülür
-  return opts.hidden?.length ? rows.filter((r) => !opts.hidden!.includes(r.source_id)) : rows;
+}): Promise<{ rows: Article[]; done: boolean }> {
+  const base: Constraint[] = [where('visible', '==', true)];
+  if (opts.category && opts.category !== 'Tümü') base.push(where('category', '==', opts.category));
+  if (opts.sourceId) base.push(where('sourceId', '==', opts.sourceId));
+  base.push(orderBy('publishedAt', 'desc'));
+  const size = opts.limit ?? PAGE;
+  const out: Article[] = [];
+  let after: Snap | undefined = opts.afterId ? cursors.get(opts.afterId) : undefined;
+  for (let round = 0; ; round++) {
+    const snap = await getDocs(query(collection(db(), 'articles'), ...base, ...(after ? [startAfter(after)] : []), limit(size)));
+    const rows = remember(snap.docs);
+    out.push(...(opts.hidden?.length ? rows.filter((r) => !opts.hidden!.includes(r.source_id)) : rows));
+    const done = snap.docs.length < size;
+    // Gizli kaynaklar yüzünden sayfa çok boş kaldıysa (en fazla 3 kez) bir sonrakini de al
+    if (done || out.length >= Math.min(size, 10) || round >= 3) return { rows: out, done };
+    after = snap.docs[snap.docs.length - 1];
+  }
 }
 
 /** Yöneticinin manşete sabitlediği haber (yoksa null) */

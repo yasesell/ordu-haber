@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from './firebase';
-import { fetchArticles, fetchPinned, fetchSources, PAGE, refreshFeeds, type Article, type Source } from './news';
+import { fetchArticlesPage, fetchPinned, fetchSources, refreshFeeds, type Article, type Source } from './news';
 
 let sourceCache: Source[] | null = null;
 
@@ -37,14 +37,14 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const [rows, pinned] = await Promise.all([
-        fetchArticles({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden }),
+      const [{ rows, done: end }, pinned] = await Promise.all([
+        fetchArticlesPage({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden }),
         opts.withPinned ? fetchPinned() : Promise.resolve(null),
       ]);
       if (id !== reqId.current) return;
       // Sabitlenen haber en başa (manşet) gelir
       setItems(pinned && !opts.hidden?.includes(pinned.source_id) ? [pinned, ...rows.filter((r) => r.id !== pinned.id)] : rows);
-      setDone(rows.length < PAGE);
+      setDone(end);
       setError(null);
     } catch (e) {
       if (id === reqId.current) setError(errorText(e));
@@ -60,17 +60,17 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
-    await load(); // önce eldekini hemen göster
-    await refreshFeeds(); // sonra kaynakları sunucuda tazele
-    await load();
+    await load(); // veritabanındaki son hali hemen göster
     setRefreshing(false);
+    // Sunucu kaynakları zaten 15 dakikada bir okuyor; arada gelen varsa sessizce eklenir
+    refreshFeeds(30_000).then(load, () => undefined);
   }, [load]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || done || loading || !items.length) return;
     setLoadingMore(true);
     try {
-      const rows = await fetchArticles({
+      const { rows, done: end } = await fetchArticlesPage({
         category: opts.category,
         sourceId: opts.sourceId,
         hidden: opts.hidden,
@@ -80,7 +80,7 @@ export function useFeed(opts: { category?: string; sourceId?: string; hidden?: s
         const seen = new Set(prev.map((p) => p.id));
         return [...prev, ...rows.filter((r) => !seen.has(r.id))];
       });
-      setDone(rows.length < PAGE);
+      setDone(end);
     } catch {
       /* bir sonraki kaydırmada tekrar dener */
     } finally {

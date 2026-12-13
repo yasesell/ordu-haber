@@ -17,6 +17,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
+import { CATEGORIES, classify } from './category.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -42,21 +43,6 @@ const parser = new XMLParser({
 });
 
 const UA = 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36 OrduHaber/1.0';
-
-const CATEGORY_MAP = [
-  [/asay[iı]ş|polis|jandarma|kaza|cinayet|yang[iı]n|adliye|g[uü]venlik/i, 'Asayiş'],
-  [/spor|futbol|basketbol|voleybol|52 ?orduspor|lig/i, 'Spor'],
-  [/ekonomi|esnaf|t[iı]caret|f[iı]nd[iı]k|tar[iı]m|borsa|i[sş] d[uü]nyas/i, 'Ekonomi'],
-  [/siyaset|politika|se[cç]im|belediye meclis/i, 'Siyaset'],
-  [/e[gğ]itim|okul|[uü]niversite/i, 'Eğitim'],
-  [/sa[gğ]l[iı]k|hastane/i, 'Sağlık'],
-  [/k[uü]lt[uü]r|sanat|etkinlik|magazin|cemiyet|ya[sş]am|seyahat|turizm/i, 'Kültür-Sanat'],
-  [/vefat|taziye|[oö]l[uü]m ilan/i, 'Vefat'],
-];
-const normCategory = (raw) => {
-  for (const [re, label] of CATEGORY_MAP) if (re.test(raw ?? '')) return label;
-  return 'Gündem';
-};
 
 function txt(v) {
   if (v == null) return '';
@@ -175,7 +161,7 @@ function parseFeed(xml, sourceId, base) {
     let summary = stripHtml(txt(it.description) || txt(it.summary) || html).replace(/\s+/g, ' ');
     if (summary.startsWith(title)) summary = summary.slice(title.length).trim();
     if (summary.length > 280) summary = summary.slice(0, 277).replace(/\s+\S*$/, '') + '…';
-    const cats = Array.isArray(it.category) ? it.category.map(txt).join(' ') : txt(it.category);
+    const labels = (Array.isArray(it.category) ? it.category : it.category ? [it.category] : []).map(txt).filter(Boolean);
     const guid = (txt(it.guid) || txt(it.id) || linkAbs).slice(0, 500);
     rows.set(guid, {
       id: createHash('sha1').update(`${sourceId}|${guid}`).digest('hex').slice(0, 24),
@@ -185,7 +171,7 @@ function parseFeed(xml, sourceId, base) {
       summary: summary || null,
       link: linkAbs,
       imageUrl: pickImage(it, html, base),
-      category: normCategory(`${cats} ${linkAbs}`),
+      category: classify({ labels, title, summary, link: linkAbs }),
       author: stripHtml(txt(it['dc:creator']) || txt(it.author?.name) || txt(it.author)).slice(0, 120) || null,
       publishedAt: Timestamp.fromDate(parseDate(txt(it.pubDate) || txt(it['dc:date']) || txt(it.published) || txt(it.updated))),
     });
@@ -201,36 +187,72 @@ async function commitInChunks(ops) {
   }
 }
 
-/** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna dokunmaz. */
+/** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna, ilk yayın tarihine ve elle düzeltilen alanlara dokunmaz. */
+const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible'];
 async function fetchSource(sourceDoc, fresh = []) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
   try {
     const minTime = Date.now() - KEEP_DAYS * 86_400_000;
     const rows = parseFeed(await fetchText(s.feedUrl), sourceDoc.id, s.siteUrl).filter((r) => r.publishedAt.toMillis() >= minTime);
+    let added = 0;
+    let changed = 0;
     if (rows.length) {
       const refs = rows.map((r) => db.collection('articles').doc(r.id));
       const snaps = await db.getAll(...refs);
-      const ops = rows.map((r, i) => {
+      const ops = [];
+      rows.forEach((r, i) => {
         const { id, ...fields } = r;
-        if (snaps[i].exists) {
-          const keep = snaps[i].get('manual') ?? {};
-          const upd = { ...fields, visible: !!s.active && !snaps[i].get('hidden') };
-          for (const k of Object.keys(keep)) delete upd[k];
-          return (b) => b.update(refs[i], upd);
+        const old = snaps[i];
+        if (old.exists) {
+          const cur = old.data();
+          // İlk görülen yayın tarihi korunur: tarihi bozuk akışlarda haber her turda en üste zıplamasın
+          const { publishedAt, ...upd } = fields;
+          upd.visible = !!s.active && !cur.hidden;
+          for (const k of Object.keys(cur.manual ?? {})) delete upd[k];
+          if (SAME_KEYS.every((k) => !(k in upd) || (upd[k] ?? null) === (cur[k] ?? null))) return;
+          changed++;
+          ops.push((b) => b.update(refs[i], upd));
+          return;
         }
+        added++;
         fresh.push({ ...r, sourceName: s.name, active: !!s.active });
-        return (b) => b.set(refs[i], { ...fields, hidden: false, pinned: false, pinnedAt: null, visible: !!s.active, createdAt: now });
+        ops.push((b) => b.set(refs[i], { ...fields, hidden: false, pinned: false, pinnedAt: null, visible: !!s.active, createdAt: now }));
       });
       await commitInChunks(ops);
     }
-    await updateSourceCounts(sourceDoc.ref, { lastFetchedAt: now, ...(rows.length ? { lastOkAt: now, lastError: null } : { lastError: 'Akışta haber yok' }) });
-    return { id: sourceDoc.id, ok: rows.length > 0, count: rows.length, withImage: rows.filter((r) => r.imageUrl).length };
+    const status = { lastFetchedAt: now, ...(rows.length ? { lastOkAt: now, lastError: null, failAlertAt: null } : { lastError: 'Akışta haber yok' }) };
+    // Sayaçlar yeni haber geldiğinde ya da saatte bir yeniden hesaplanır (her turda 3 sorgu yerine)
+    const stale = !s.countsAt || s.countsAt.toMillis() < Date.now() - 3_600_000;
+    if (added || stale) await updateSourceCounts(sourceDoc.ref, { ...status, countsAt: now });
+    else await sourceDoc.ref.update(status);
+    return { id: sourceDoc.id, ok: rows.length > 0, count: rows.length, added, changed, withImage: rows.filter((r) => r.imageUrl).length };
   } catch (e) {
     const msg = (e instanceof Error ? e.message : String(e)).slice(0, 300);
     await sourceDoc.ref.update({ lastFetchedAt: now, lastError: msg });
     return { id: sourceDoc.id, ok: false, error: msg };
   }
+}
+
+/** 6 saattir okunamayan aktif kaynakları yöneticilere bir kez bildirir (kaynak düzelince sıfırlanır) */
+const ADMIN_TOPIC = 'yonetim';
+async function alertBrokenSources() {
+  const limit = Date.now() - 6 * 3_600_000;
+  const snap = await db.collection('sources').where('active', '==', true).get();
+  const broken = snap.docs.filter((d) => {
+    const ok = d.get('lastOkAt')?.toMillis() ?? d.get('createdAt')?.toMillis() ?? 0;
+    return d.get('lastError') && ok < limit && !d.get('failAlertAt');
+  });
+  for (const d of broken) {
+    await getMessaging().send({
+      topic: ADMIN_TOPIC,
+      notification: { title: 'Kaynak okunamıyor', body: `${d.get('name')} 6 saattir okunamıyor: ${String(d.get('lastError')).slice(0, 80)}` },
+      data: { type: 'source', sourceId: d.id },
+      android: { notification: { color: '#6B21A8' } },
+    });
+    await d.ref.update({ failAlertAt: FieldValue.serverTimestamp() });
+  }
+  return broken.length;
 }
 
 async function updateSourceCounts(ref, extra = {}) {
@@ -297,7 +319,14 @@ const callOpts = { cors: true, invoker: 'public' };
 export const fetchFeeds = onSchedule({ schedule: 'every 15 minutes', timeZone: 'Europe/Istanbul', timeoutSeconds: 300, memory: '512MiB' }, async () => {
   const r = await runFetch({ force: true });
   const removed = await cleanup();
-  logger.info('RSS güncellendi', { refreshed: r.refreshed, ok: r.results.filter((x) => x.ok).length, removed, fresh: r.fresh, auto: r.auto });
+  let alerts = 0;
+  try {
+    alerts = await alertBrokenSources();
+  } catch (e) {
+    logger.error('Kaynak uyarısı gönderilemedi', e);
+  }
+  const written = r.results.reduce((n, x) => n + (x.added ?? 0) + (x.changed ?? 0), 0);
+  logger.info('RSS güncellendi', { refreshed: r.refreshed, ok: r.results.filter((x) => x.ok).length, removed, fresh: r.fresh, written, alerts, auto: r.auto });
 });
 
 // ---------------------------------------------------------------- herkese açık
@@ -569,7 +598,7 @@ export const adminRemoveAdmin = onCall(callOpts, async (req) => {
 
 // ---------------------------------------------------------------- yönetim: bildirim ayarları ve geçmişi
 
-const CATS = ['Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat'];
+const CATS = CATEGORIES;
 const clampInt = (v, lo, hi, def) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;

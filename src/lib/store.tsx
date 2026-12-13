@@ -38,6 +38,7 @@ type Persisted = {
 const KEY = 'ordu-haber:v1';
 const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidden: [], read: [], notify: null, analytics: true };
 const TOPIC = 'manset';
+const ADMIN_TOPIC = 'yonetim';
 
 export type Account = { id: string; email: string; name: string; photo: string | null; isAdmin: boolean };
 
@@ -190,6 +191,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     syncBookmarks(user.uid);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, ready, authReady]);
+
+  // Yöneticiler, kaynak bozulunca gelen uyarılar için ayrı konuya abone olur
+  const isAdminAccount = !!account?.isAdmin;
+  useEffect(() => {
+    if (!ready) return;
+    const m = getMessaging();
+    if (isAdminAccount && state.notify) subscribeToTopic(m, ADMIN_TOPIC).catch(() => undefined);
+    else unsubscribeFromTopic(m, ADMIN_TOPIC).catch(() => undefined);
+  }, [ready, isAdminAccount, state.notify]);
 
   const update = useCallback((fn: (s: Persisted) => Persisted) => setState(fn), []);
 
