@@ -18,17 +18,27 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - name: iOS projesini oluştur
-        run: npx expo prebuild --platform ios --clean
+        run: npx expo prebuild --platform ios --clean --no-install
+      - name: CocoaPods bağımlılıkları
+        run: |
+          cd ios
+          pod --version
+          pod repo update --silent || true
+          pod install --repo-update
       - name: Simülatör için derle
         run: |
           cd ios
-          xcodebuild -workspace OrduHaber.xcworkspace -scheme OrduHaber -configuration Release \
+          WS=$(ls -d *.xcworkspace | head -1); SCHEME=${WS%.xcworkspace}
+          echo "Çalışma alanı: $WS, şema: $SCHEME"
+          set -o pipefail
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -40
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -60
+          echo "APP=$SCHEME" >> $GITHUB_ENV
       - name: .app paketini zipler
         run: |
           cd ios/build/Build/Products/Release-iphonesimulator
-          zip -qry "$GITHUB_WORKSPACE/OrduHaber-simulator.zip" OrduHaber.app
+          zip -qry "$GITHUB_WORKSPACE/OrduHaber-simulator.zip" "$APP.app"
       - uses: actions/upload-artifact@v4
         with:
           name: ordu-haber-ios-simulator
