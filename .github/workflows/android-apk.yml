@@ -15,6 +15,8 @@ on:
       - '.github/workflows/infra.yml'
       - '.github/workflows/ios-firebase.yml'
       - '.github/workflows/web-firebase.yml'
+      - '.github/workflows/web-check.yml'
+      - '.github/scripts/web-shot.mjs'
       - 'web/**'
       - 'GoogleService-Info.plist'
       - 'functions/**'
