@@ -1,0 +1,23 @@
+name: Veri denetimi
+# Salt okunur: haber verisinin kalitesini raporlar
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - working-directory: functions
+        run: npm ci
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - working-directory: functions
+        run: node audit.mjs

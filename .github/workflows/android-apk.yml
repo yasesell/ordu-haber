@@ -9,6 +9,7 @@ on:
       - '.github/workflows/rss-probe.yml'
       - '.github/workflows/diag.yml'
       - '.github/scripts/rss-probe.py'
+      - '.github/workflows/audit.yml'
       - 'functions/**'
       - 'hosting/**'
       - 'firestore.*'
