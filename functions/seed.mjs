@@ -27,3 +27,14 @@ if (admins.empty) {
   for (const email of FIRST_ADMINS) await db.collection('pendingAdmins').doc(email).set({ addedBy: 'seed', createdAt: FieldValue.serverTimestamp() }, { merge: true });
 }
 console.log(`Kaynak: ${created} yeni, yönetici listesi ${admins.empty ? 'davet edildi' : 'zaten var'}`);
+
+// Durum raporu + sayaç onarımı: kaynak sayaçlarını gerçek haber sayısıyla eşitler.
+for (const d of (await db.collection('sources').get()).docs) {
+  const s = d.data();
+  let real = '?';
+  try {
+    real = (await db.collection('articles').where('sourceId', '==', d.id).count().get()).data().count;
+    if (real !== s.articleCount) await d.ref.update({ articleCount: real });
+  } catch (e) { real = `HATA: ${e.message}`; }
+  console.log(`${d.id}: kayıtlı=${s.articleCount} gerçek=${real} sonOkuma=${s.lastFetchedAt?.toDate?.().toISOString() ?? '-'} hata=${s.lastError ?? '-'}`);
+}
