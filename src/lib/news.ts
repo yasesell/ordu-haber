@@ -50,7 +50,14 @@ export async function fetchArticles(opts: {
   hidden?: string[];
   limit?: number;
 }): Promise<Article[]> {
-  let q = supabase.from('news_articles').select(COLS).order('published_at', { ascending: false }).limit(opts.limit ?? PAGE);
+  // Yöneticiler RLS'te gizli/pasif kayıtları da görür; akış herkes için aynı kalsın diye burada süzülür
+  let q = supabase
+    .from('news_articles')
+    .select(`${COLS}, news_sources!inner(is_active)`)
+    .eq('is_hidden', false)
+    .eq('news_sources.is_active', true)
+    .order('published_at', { ascending: false })
+    .limit(opts.limit ?? PAGE);
   if (opts.category && opts.category !== 'Tümü') q = q.eq('category', opts.category);
   if (opts.sourceId) q = q.eq('source_id', opts.sourceId);
   if (opts.before) q = q.lt('published_at', opts.before);
@@ -62,6 +69,19 @@ export async function fetchArticles(opts: {
   const { data, error } = await q;
   if (error) throw error;
   return remember((data ?? []) as Article[]);
+}
+
+/** Yöneticinin manşete sabitlediği haber (yoksa null) */
+export async function fetchPinned(): Promise<Article | null> {
+  const { data, error } = await supabase
+    .from('news_articles')
+    .select(COLS)
+    .not('pinned_at', 'is', null)
+    .eq('is_hidden', false)
+    .order('pinned_at', { ascending: false })
+    .limit(1);
+  if (error) return null;
+  return data?.[0] ? remember([data[0] as Article])[0] : null;
 }
 
 export async function fetchArticle(id: string): Promise<Article | null> {

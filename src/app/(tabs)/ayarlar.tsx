@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
+import { Button, ListRow } from '../../components/ui';
 import { useApp, type ThemeMode } from '../../lib/store';
+import { errorText } from '../../lib/supabase';
 
 const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: 'system', label: 'Sistem', icon: 'phone-portrait-outline' },
@@ -13,7 +16,23 @@ const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphM
 ];
 
 export default function SettingsScreen() {
-  const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks } = useApp();
+  const { colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount } = useApp();
+
+  const confirmSignOut = () =>
+    Alert.alert('Çıkış yapılsın mı?', 'Kaydettiğin haberler hesabında kalır, tekrar giriş yapınca geri gelir.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Çıkış yap', style: 'destructive', onPress: () => signOut().catch(() => undefined) },
+    ]);
+
+  const confirmDelete = () =>
+    Alert.alert('Hesabın silinsin mi?', 'Hesabın ve buluttaki kaydedilen haberlerin kalıcı olarak silinir. Bu işlem geri alınamaz.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      {
+        text: 'Hesabı sil',
+        style: 'destructive',
+        onPress: () => deleteAccount().catch((e) => Alert.alert('Silinemedi', errorText(e))),
+      },
+    ]);
 
   const Card = ({ children }: { children: React.ReactNode }) => (
     <View style={[styles.card, { backgroundColor: colors.surface }]}>{children}</View>
@@ -27,6 +46,51 @@ export default function SettingsScreen() {
   return (
     <ScrollView style={{ backgroundColor: colors.bg }} contentContainerStyle={{ paddingBottom: 40 }}>
       <ScreenHeader title="Ayarlar" />
+
+      <Label>Hesap</Label>
+      {!authReady ? (
+        <Card>
+          <ActivityIndicator color={colors.accent} />
+        </Card>
+      ) : account ? (
+        <Card>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingBottom: 12 }}>
+            <View style={[styles.avatar, { backgroundColor: colors.accent }]}>
+              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{account.name.charAt(0).toLocaleUpperCase('tr-TR')}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 17, fontWeight: '800' }}>{account.name}</Text>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13 }}>{account.email}</Text>
+            </View>
+            {account.isAdmin && (
+              <View style={{ backgroundColor: colors.accentSoft, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 }}>
+                <Text style={{ color: colors.accent, fontSize: 11, fontWeight: '800' }}>YÖNETİCİ</Text>
+              </View>
+            )}
+          </View>
+          <View style={[styles.sep, { backgroundColor: colors.border, marginTop: 0 }]} />
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18 }}>
+            {syncing ? 'Kaydedilenler eşitleniyor…' : 'Kaydettiğin haberler bu hesaba bağlı; giriş yaptığın her cihazda görünür.'}
+          </Text>
+        </Card>
+      ) : (
+        <Card>
+          <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>Giriş yap</Text>
+          <Text style={{ color: colors.textSoft, fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 12 }}>
+            Kaydettiğin haberler telefon değişse de kaybolmasın. Şifre yok, e-postana gelen kodla girersin.
+          </Text>
+          <Button label="E-posta ile giriş yap" icon="mail-outline" onPress={() => router.push('/giris')} />
+        </Card>
+      )}
+
+      {account?.isAdmin && (
+        <>
+          <Label>Yönetim</Label>
+          <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
+            <ListRow icon="speedometer-outline" label="Yönetim paneli" onPress={() => router.push('/yonetim')} last />
+          </View>
+        </>
+      )}
 
       <Label>Görünüm</Label>
       <Card>
@@ -86,6 +150,13 @@ export default function SettingsScreen() {
         </Text>
         <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 10 }}>Sürüm {Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </Card>
+
+      {account && (
+        <View style={[styles.card, { backgroundColor: colors.surface, marginTop: 18, paddingVertical: 2 }]}>
+          <ListRow icon="log-out-outline" label="Çıkış yap" onPress={confirmSignOut} />
+          <ListRow icon="trash-outline" label="Hesabı sil" color="#E53935" onPress={confirmDelete} last />
+        </View>
+      )}
     </ScrollView>
   );
 
@@ -103,6 +174,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   card: { marginHorizontal: 16, padding: 14, borderRadius: 18 },
   seg: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 12 },
+  avatar: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   round: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   sep: { height: StyleSheet.hairlineWidth, marginVertical: 10 },
 });

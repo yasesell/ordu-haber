@@ -196,6 +196,16 @@ Deno.serve(async (req) => {
   let body: { force?: boolean; all?: boolean; source?: string } = {};
   try { body = await req.json(); } catch { /* boş gövde */ }
 
+  // force / all / source yalnızca yöneticiye açık; diğer çağrılar normal (5 dk sınırlı) güncellemedir
+  if (body.force || body.all || body.source) {
+    const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+    const { data: u } = await supabase.auth.getUser(token);
+    const { data: adm } = u?.user
+      ? await supabase.from("news_admins").select("user_id").eq("user_id", u.user.id).maybeSingle()
+      : { data: null };
+    if (!adm) return Response.json({ error: "Bu işlem için yönetici girişi gerekir" }, { status: 403 });
+  }
+
   let q = supabase.from("news_sources").select("id, feed_url, site_url, last_fetched_at, is_active");
   if (body.source) q = q.eq("id", body.source);
   else if (!body.all) q = q.eq("is_active", true);

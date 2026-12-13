@@ -14,7 +14,7 @@ export default function FeedScreen() {
   const { colors, hidden, ready } = useApp();
   const [category, setCategory] = useState('Tümü');
   const { sources, map, reload: reloadSources } = useSources();
-  const feed = useFeed({ category, hidden, enabled: ready });
+  const feed = useFeed({ category, hidden, enabled: ready, withPinned: category === 'Tümü' });
 
   // İlk 6 haber: 1 manşet + 5'li yan şerit; geri kalanı liste
   const split = feed.items.length >= 9;

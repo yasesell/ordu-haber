@@ -4,12 +4,13 @@ import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, RowCard, SourceBadge } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
 import { cached, fetchArticle, fetchArticles, fullDate, readMinutes, type Article } from '../../lib/news';
+import * as admin from '../../lib/admin';
 import { useApp } from '../../lib/store';
 import { errorText } from '../../lib/supabase';
 import { categoryColors } from '../../lib/theme';
@@ -17,7 +18,7 @@ import { categoryColors } from '../../lib/theme';
 export default function ArticleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
-  const { colors, textScale, setTextScale, isBookmarked, toggleBookmark, markRead } = useApp();
+  const { colors, textScale, setTextScale, isBookmarked, toggleBookmark, markRead, account } = useApp();
   const { map } = useSources();
   const [a, setA] = useState<Article | null>(() => (id ? cached(id) ?? null : null));
   const [error, setError] = useState<string | null>(null);
@@ -143,12 +144,25 @@ export default function ArticleScreen() {
           }}
         />
         <BarBtn icon="share-social-outline" label="Paylaş" onPress={() => Share.share({ message: `${a.title}\n${a.link}`, url: a.link }).catch(() => undefined)} />
+        {account?.isAdmin && <BarBtn icon="shield-outline" label="Yönet" onPress={() => manage(a)} />}
         <Pressable onPress={openSource} style={[styles.primary, { backgroundColor: colors.accent }]} accessibilityLabel="Kaynakta aç">
           <Text style={{ color: '#fff', fontWeight: '800', fontSize: 14 }}>Kaynakta aç</Text>
         </Pressable>
       </View>
     </View>
   );
+
+  function manage(item: Article) {
+    const run = (fn: () => Promise<void>, done: string) => () =>
+      fn()
+        .then(() => Alert.alert(done, 'Akışı aşağı çekip yenileyince görünür.'))
+        .catch((e) => Alert.alert('Yapılamadı', errorText(e)));
+    Alert.alert('Yönetici işlemleri', item.title, [
+      { text: 'Manşete sabitle', onPress: run(() => admin.setPinned(item.id, true), 'Manşete sabitlendi') },
+      { text: 'Haberi gizle', style: 'destructive', onPress: run(() => admin.setHidden(item.id, true), 'Haber gizlendi') },
+      { text: 'Vazgeç', style: 'cancel' },
+    ]);
+  }
 
   function BarBtn({ icon, label, onPress, active }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {
     return (

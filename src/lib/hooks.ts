@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from './supabase';
-import { fetchArticles, fetchSources, PAGE, refreshFeeds, type Article, type Source } from './news';
+import { fetchArticles, fetchPinned, fetchSources, PAGE, refreshFeeds, type Article, type Source } from './news';
 
 let sourceCache: Source[] | null = null;
 
@@ -23,23 +23,27 @@ export function useSources() {
 }
 
 /** Sayfalı haber akışı: ilk yükleme, aşağı çekip yenileme, sonsuz kaydırma */
-export function useFeed(opts: { category?: string; sourceId?: string; hidden?: string[]; enabled?: boolean }) {
+export function useFeed(opts: { category?: string; sourceId?: string; hidden?: string[]; enabled?: boolean; withPinned?: boolean }) {
   const [items, setItems] = useState<Article[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const key = JSON.stringify([opts.category, opts.sourceId, opts.hidden]);
+  const key = JSON.stringify([opts.category, opts.sourceId, opts.hidden, opts.withPinned]);
   const reqId = useRef(0);
   const enabled = opts.enabled !== false;
 
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const rows = await fetchArticles({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden });
+      const [rows, pinned] = await Promise.all([
+        fetchArticles({ category: opts.category, sourceId: opts.sourceId, hidden: opts.hidden }),
+        opts.withPinned ? fetchPinned() : Promise.resolve(null),
+      ]);
       if (id !== reqId.current) return;
-      setItems(rows);
+      // Sabitlenen haber en başa (manşet) gelir
+      setItems(pinned && !opts.hidden?.includes(pinned.source_id) ? [pinned, ...rows.filter((r) => r.id !== pinned.id)] : rows);
       setDone(rows.length < PAGE);
       setError(null);
     } catch (e) {
