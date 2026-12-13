@@ -23,7 +23,8 @@ export function parseStandings(html) {
   const rows = [];
   for (const tr of html.match(/<tr[^>]*>[\s\S]*?<\/tr>/gi) ?? []) {
     const cells = (tr.match(/<td[^>]*>[\s\S]*?<\/td>/gi) ?? []).map(decode);
-    if (cells.length < 9) continue;
+    // Puan satırı tam 9 hücredir (takım + O G B M A Y AV P); "1. Devre | 1 | 2 | …" hafta satırları değil
+    if (cells.length !== 9 || /devre/i.test(cells[0])) continue;
     const m = cells[0].match(/^(\d{1,2})\.\s*(.+)$/);
     const nums = cells.slice(1, 9).map((c) => Number(c));
     if (!m || nums.some((n) => !Number.isInteger(n))) continue;
@@ -38,9 +39,12 @@ export function parseStandings(html) {
 /** Sayfadaki grup bağlantıları: [{ id, name }] */
 export function parseGroups(html, pageId) {
   const out = new Map();
-  const re = new RegExp(`pageID=${pageId}&(?:amp;)?grupID=(\\d+)[^"]*"[^>]*>([^<]{2,30})<`, 'gi');
+  const re = new RegExp(`pageID=${pageId}&(?:amp;)?grupID=(\\d+)[^"]*"[^>]*>([\\s\\S]{1,200}?)</a>`, 'gi');
   let m;
-  while ((m = re.exec(html))) if (!out.has(m[1])) out.set(m[1], decode(m[2]));
+  while ((m = re.exec(html))) {
+    const name = decode(m[2]);
+    if (!out.has(m[1]) && name.length >= 2 && name.length <= 30) out.set(m[1], name);
+  }
   return [...out].map(([id, name]) => ({ id, name }));
 }
 

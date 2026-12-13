@@ -5,9 +5,9 @@ import { isOrduTeam, parseGroups, parseStandings, prettyTeam } from '../sports.j
 const row = (pos, team, nums) =>
   `<tr><td class="x"><a href="/Default.aspx?pageID=28&kulupId=1">${pos}.${team}</a></td>${nums.map((n) => `<td>${n}</td>`).join('')}</tr>`;
 const HTML = `<table>${row(1, 'FATSA BELEDİYESPOR', [16, 9, 4, 3, 26, 13, 13, 31])}${row(6, 'ORDUSPOR 1967 A.Ş.', [16, 6, 6, 4, 24, 20, 4, 24])}
-<tr><td>1. Devre</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td><td>9</td></tr>
+<tr><td>1. Devre</td><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td></tr>
 ${row(7, 'PAZARSPOR', [16, 6, 5, 5, 20, 18, 2, 23])}</table>
-<a href="Default.aspx?pageID=976&grupID=3541#grp">Beyaz</a><a href="Default.aspx?pageID=976&amp;grupID=3542#grp">Kırmızı</a>`;
+<a href="Default.aspx?pageID=976&grupID=3541#grp"><span class="g">Beyaz</span></a><a href="Default.aspx?pageID=976&amp;grupID=3542#grp">Kırmızı</a>`;
 
 test('puan cetveli satırları', () => {
   const r = parseStandings(HTML);
