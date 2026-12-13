@@ -956,7 +956,7 @@ export async function updateSports() {
       leagues.push({
         id: `${lg.id}-${g.id ?? 'tek'}`,
         name: lg.name,
-        group: g.name,
+        group: /^\d+$/.test(g.name) ? `${Number(g.name)}.` : g.name,
         source: `https://www.tff.org/Default.aspx?pageID=${lg.pageId}${g.id ? `&grupID=${g.id}` : ''}`,
         rows: rows.map((r) => ({ ...r, team: prettyTeam(r.team) })),
       });
