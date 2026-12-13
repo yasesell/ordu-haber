@@ -53,6 +53,13 @@
     ],
     "rewrites": [
       {
+        "source": "/api/manset",
+        "function": {
+          "functionId": "widgetFeed",
+          "region": "europe-west3"
+        }
+      },
+      {
         "source": "/h/**",
         "function": {
           "functionId": "share",

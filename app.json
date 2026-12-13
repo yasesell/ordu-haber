@@ -100,6 +100,27 @@
           "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "Sana daha uygun reklamlar gösterebilmek için bu izin kullanılır."
         }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "Headlines",
+              "label": "Ordu Haber manşetler",
+              "description": "Seçtiğin ilçenin son 3 haberi",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "maxResizeWidth": "600dp",
+              "maxResizeHeight": "300dp",
+              "previewImage": "./assets/widget-preview.png",
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
       ]
     ],
     "experiments": {

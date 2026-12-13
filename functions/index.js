@@ -922,6 +922,31 @@ ${a ? `${a.imageUrl ? `<img class="hero" src="${esc(a.imageUrl)}" alt="">` : ''}
 </main></body></html>`);
 });
 
+// ---------------------------------------------------------------- ana ekran widget'ı
+
+const agoTr = (ms) => {
+  const m = Math.max(0, Math.round((Date.now() - ms) / 60000));
+  if (m < 1) return 'az önce';
+  if (m < 60) return `${m} dk önce`;
+  if (m < 1440) return `${Math.floor(m / 60)} sa önce`;
+  return `${Math.floor(m / 1440)} gün önce`;
+};
+
+/** /api/manset?ilce=unye — widget için son 5 yerel haber (CDN'de 5 dk önbellekli, tek istek) */
+export const widgetFeed = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
+  const ilce = typeof req.query.ilce === 'string' && DISTRICTS[req.query.ilce] ? req.query.ilce : null;
+  let q = db.collection('articles').where('visible', '==', true);
+  q = ilce ? q.where('ilceler', 'array-contains', ilce) : q.where('yerel', '==', true);
+  const snap = await q.orderBy('publishedAt', 'desc').limit(5).get();
+  const srcIds = [...new Set(snap.docs.map((d) => d.get('sourceId')))];
+  const srcs = srcIds.length ? await db.getAll(...srcIds.map((id) => db.collection('sources').doc(id))) : [];
+  const names = Object.fromEntries(srcs.map((d) => [d.id, d.get('name') ?? d.id]));
+  res.set('Cache-Control', 'public, max-age=120, s-maxage=300');
+  res.json({
+    items: snap.docs.map((d) => ({ id: d.id, title: d.get('title'), source: names[d.get('sourceId')] ?? '', ago: agoTr(d.get('publishedAt').toMillis()) })),
+  });
+});
+
 // ---------------------------------------------------------------- tetikleyiciler
 
 /** Kaynak açılıp kapandığında haberlerinin görünürlüğünü günceller; kaynak silinince haberlerini siler. */

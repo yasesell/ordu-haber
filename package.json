@@ -1,7 +1,7 @@
 {
   "name": "ordu-haber",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.js",
   "dependencies": {
     "@expo-google-fonts/bricolage-grotesque": "^0.4.2",
     "@expo-google-fonts/figtree": "^0.4.1",
@@ -32,6 +32,7 @@
     "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-android-widget": "^0.26.1",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-google-mobile-ads": "^17.6.0",
     "react-native-safe-area-context": "~5.11.1",
