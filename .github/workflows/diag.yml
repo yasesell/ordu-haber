@@ -19,3 +19,7 @@ jobs:
           gcloud scheduler jobs list --location europe-west3 --project $P || true
           gcloud scheduler jobs describe firebase-schedule-fetchFeeds-europe-west3 --location europe-west3 --project $P || true
           gcloud logging read 'resource.labels.service_name="fetchfeeds" OR resource.labels.function_name="fetchFeeds"' --project $P --freshness=6h --limit 8 --format=json | grep -E '"(refreshed|ok|removed|fresh|skipped|sent|why|message|timestamp)"' | head -80 || true
+          echo "---- spor"
+          gcloud scheduler jobs run firebase-schedule-fetchSports-europe-west3 --location europe-west3 --project $P || true
+          sleep 45
+          gcloud logging read 'resource.labels.service_name="fetchsports"' --project $P --freshness=1h --limit 10 --format='value(severity,textPayload,jsonPayload.message,jsonPayload.groups)' || true
