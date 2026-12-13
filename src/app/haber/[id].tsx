@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as Speech from 'expo-speech';
 import * as WebBrowser from 'expo-web-browser';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
@@ -25,6 +26,9 @@ export default function ArticleScreen() {
   const [a, setA] = useState<Article | null>(() => (id ? cached(id) ?? null : null));
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState<Article[]>([]);
+  const [speaking, setSpeaking] = useState(false);
+  // Ekrandan çıkınca okumayı durdur
+  useEffect(() => () => void Speech.stop(), []);
 
   useEffect(() => {
     if (!id) return;
@@ -143,6 +147,21 @@ export default function ArticleScreen() {
 
       <View style={[styles.bar, { paddingBottom: insets.bottom + 10, backgroundColor: colors.surface, borderTopColor: colors.border }]}>
         <BarBtn icon="text-outline" label="Yazı boyutu" onPress={() => setTextScale(textScale >= 1.3 ? 0.9 : Math.round((textScale + 0.1) * 10) / 10)} />
+        <BarBtn
+          icon={speaking ? 'stop-circle-outline' : 'volume-high-outline'}
+          label={speaking ? 'Okumayı durdur' : 'Sesli dinle'}
+          active={speaking}
+          onPress={() => {
+            if (speaking) {
+              Speech.stop();
+              setSpeaking(false);
+              return;
+            }
+            setSpeaking(true);
+            const text = `${a.title}. ${a.summary ?? ''}. Kaynak: ${source?.name ?? ''}.`;
+            Speech.speak(text, { language: 'tr-TR', rate: 0.95, onDone: () => setSpeaking(false), onStopped: () => setSpeaking(false), onError: () => setSpeaking(false) });
+          }}
+        />
         <BarBtn
           icon={saved ? 'bookmark' : 'bookmark-outline'}
           label={saved ? 'Kaydedildi' : 'Kaydet'}

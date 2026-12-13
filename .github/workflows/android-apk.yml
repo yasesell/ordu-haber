@@ -14,6 +14,8 @@ on:
       - '.github/workflows/maintenance.yml'
       - '.github/workflows/infra.yml'
       - '.github/workflows/ios-firebase.yml'
+      - '.github/workflows/web-firebase.yml'
+      - 'web/**'
       - 'GoogleService-Info.plist'
       - 'functions/**'
       - 'tests/**'

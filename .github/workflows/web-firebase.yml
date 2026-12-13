@@ -1,0 +1,46 @@
+name: Web Firebase kaydı
+# Firebase projesine web uygulamasını kaydeder ve yapılandırmasını web/src/firebase-config.json olarak depoya ekler.
+# Yapılandırma gizli değildir (tarayıcıya zaten gönderilir). Tekrar çalıştırmak güvenlidir.
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+env:
+  PROJECT: orduhaber-99edd
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Kaydet ve yapılandırmayı al
+        run: |
+          T=$(gcloud auth print-access-token)
+          B=https://firebase.googleapis.com/v1beta1/projects/$PROJECT
+          H=(-H "Authorization: Bearer $T" -H "X-Goog-User-Project: $PROJECT")
+          APP=$(curl -sf "${H[@]}" "$B/webApps" | jq -r '.apps[]?|select(.displayName=="Ordu Haber Web")|.appId' | head -1)
+          if [ -z "$APP" ]; then
+            OP=$(curl -sf "${H[@]}" -H "Content-Type: application/json" -X POST "$B/webApps" -d '{"displayName":"Ordu Haber Web"}' | jq -r .name)
+            for i in $(seq 1 30); do
+              R=$(curl -sf "${H[@]}" "https://firebase.googleapis.com/v1beta1/$OP")
+              [ "$(echo "$R" | jq -r .done)" = "true" ] && break; sleep 4
+            done
+            APP=$(echo "$R" | jq -r .response.appId)
+            echo "SONUC web uygulaması oluşturuldu: $APP"
+          else
+            echo "SONUC web uygulaması zaten var: $APP"
+          fi
+          mkdir -p web/src
+          curl -sf "${H[@]}" "$B/webApps/$APP/config" | jq '{apiKey, authDomain, projectId, storageBucket, messagingSenderId, appId, measurementId}' > web/src/firebase-config.json
+          cat web/src/firebase-config.json | jq 'del(.apiKey)'
+      - name: Depoya ekle
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add web/src/firebase-config.json
+          git diff --cached --quiet && echo "Değişiklik yok" || { git commit -m "Web: Firebase yapılandırması"; git push; }
