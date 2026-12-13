@@ -1,0 +1,16 @@
+name: RSS deneme
+# Aday haber sitelerinin RSS beslemelerini bulur; hiçbir şey yazmaz.
+on:
+  workflow_dispatch:
+    inputs:
+      sites:
+        description: Boşlukla ayrılmış site adresleri
+        required: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/rss-probe.py ${{ inputs.sites }}

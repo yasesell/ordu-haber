@@ -5,6 +5,13 @@ name: Android APK
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/rss-probe.yml'
+      - '.github/workflows/diag.yml'
+      - '.github/scripts/rss-probe.py'
+      - 'functions/**'
+      - 'hosting/**'
+      - 'firestore.*'
   workflow_dispatch:
 
 permissions:
