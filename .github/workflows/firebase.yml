@@ -46,6 +46,14 @@ jobs:
           service_account: ${{ env.WIF_SA }}
           create_credentials_file: true
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Gerekli Google API'lerini aç
+        run: |
+          gcloud services enable --project "$PROJECT" \
+            cloudresourcemanager.googleapis.com firebase.googleapis.com iam.googleapis.com logging.googleapis.com \
+            cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
+            eventarc.googleapis.com pubsub.googleapis.com cloudscheduler.googleapis.com firebasehosting.googleapis.com \
+            firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com firebaseinstallations.googleapis.com \
+            runtimeconfig.googleapis.com cloudbilling.googleapis.com
       - name: Firebase'e yükle
         run: npx -y firebase-tools@15 deploy --only firestore,functions,hosting --project "$PROJECT" --force --non-interactive
       - name: Başlangıç verisi
