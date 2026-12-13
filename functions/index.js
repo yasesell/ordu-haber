@@ -172,6 +172,7 @@ function parseFeed(xml, sourceId, base) {
       link: linkAbs,
       imageUrl: pickImage(it, html, base),
       category: classify({ labels, title, summary, link: linkAbs }),
+      labels: labels.slice(0, 5).map((l) => stripHtml(l).slice(0, 40)),
       author: stripHtml(txt(it['dc:creator']) || txt(it.author?.name) || txt(it.author)).slice(0, 120) || null,
       publishedAt: Timestamp.fromDate(parseDate(txt(it.pubDate) || txt(it['dc:date']) || txt(it.published) || txt(it.updated))),
     });
@@ -188,7 +189,7 @@ async function commitInChunks(ops) {
 }
 
 /** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna, ilk yayın tarihine ve elle düzeltilen alanlara dokunmaz. */
-const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible'];
+const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible', 'labels'];
 async function fetchSource(sourceDoc, fresh = []) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
@@ -210,7 +211,8 @@ async function fetchSource(sourceDoc, fresh = []) {
           const { publishedAt, ...upd } = fields;
           upd.visible = !!s.active && !cur.hidden;
           for (const k of Object.keys(cur.manual ?? {})) delete upd[k];
-          if (SAME_KEYS.every((k) => !(k in upd) || (upd[k] ?? null) === (cur[k] ?? null))) return;
+          const same = (k) => JSON.stringify(upd[k] ?? null) === JSON.stringify(cur[k] ?? null);
+          if (SAME_KEYS.every((k) => !(k in upd) || same(k))) return;
           changed++;
           ops.push((b) => b.update(refs[i], upd));
           return;

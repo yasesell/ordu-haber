@@ -16,7 +16,7 @@ if (task === 'recategorize') {
   for (const d of snap.docs) {
     const a = d.data();
     if (a.manual?.category) continue;
-    const cat = classify({ title: a.title, summary: a.summary ?? '', link: a.link });
+    const cat = classify({ labels: a.labels ?? [], title: a.title, summary: a.summary ?? '', link: a.link });
     if (cat === a.category) continue;
     const k = `${a.category} → ${cat}`;
     moves[k] = (moves[k] ?? 0) + 1;
