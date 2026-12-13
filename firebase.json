@@ -28,7 +28,8 @@
     "trailingSlash": false,
     "ignore": [
       "firebase.json",
-      "**/.*"
+      "**/node_modules/**",
+      "**/.DS_Store"
     ],
     "headers": [
       {
@@ -41,7 +42,7 @@
         ]
       },
       {
-        "source": "/assetlinks.json",
+        "source": "/.well-known/assetlinks.json",
         "headers": [
           {
             "key": "Content-Type",
@@ -57,10 +58,6 @@
           "functionId": "share",
           "region": "europe-west3"
         }
-      },
-      {
-        "source": "/.well-known/assetlinks.json",
-        "destination": "/assetlinks.json"
       }
     ]
   }

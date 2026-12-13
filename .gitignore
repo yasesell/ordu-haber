@@ -43,4 +43,4 @@ yarn-error.*
 # Supabase anahtarları
 # .env yalnızca herkese açık anahtar içerir; gizli anahtar koyma
 .env
-hosting/public/assetlinks.json
+hosting/public/.well-known/assetlinks.json

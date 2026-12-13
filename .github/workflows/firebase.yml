@@ -77,10 +77,11 @@ jobs:
           gcloud secrets versions access latest --secret=android-upload-keystore --project=$PROJECT | base64 -d > "$RUNNER_TEMP/u.jks"
           UPLOAD=$(keytool -list -v -keystore "$RUNNER_TEMP/u.jks" -storepass "$PW" | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ':' | tr 'A-F' 'a-f')
           rm -f "$RUNNER_TEMP/u.jks"
+          mkdir -p hosting/public/.well-known
           FPS=$(for h in $PLAY $UPLOAD; do echo "$h"; done | sort -u | sed 's/../&:/g;s/:$//' | tr 'a-f' 'A-F' | jq -R . | jq -s -c .)
           echo "Parmak izleri: $FPS"
-          jq -n --argjson fps "$FPS" '[{relation:["delegate_permission/common.handle_all_urls"],target:{namespace:"android_app",package_name:"com.orduhaber.app",sha256_cert_fingerprints:$fps}}]' > hosting/public/assetlinks.json
-          cat hosting/public/assetlinks.json
+          jq -n --argjson fps "$FPS" '[{relation:["delegate_permission/common.handle_all_urls"],target:{namespace:"android_app",package_name:"com.orduhaber.app",sha256_cert_fingerprints:$fps}}]' > hosting/public/.well-known/assetlinks.json
+          cat hosting/public/.well-known/assetlinks.json
       - name: Firebase'e yükle
         # İlk kurulumda Google tarafı (Cloud Build, Eventarc yetkileri) gecikebilir: başarısızsa bekleyip yeniden dener
         run: |
