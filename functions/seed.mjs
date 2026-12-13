@@ -11,6 +11,14 @@ const SOURCES = [
   ['orduulak', 'Ordu Ulak', 'https://www.orduulak.com', 'https://www.orduulak.com/rss', '#1565C0', 20, true],
   ['orduajans', 'OrduAjans', 'https://www.orduajans.net', 'https://www.orduajans.net/rss.xml', '#EF6C00', 40, true],
   ['orducu', 'Orducu', 'https://www.orducu.com', 'https://www.orducu.com/rss', '#6A1B9A', 50, true],
+  // İlçe haber siteleri (Aralık 2026'da RSS'leri denendi)
+  ['unyenet', 'Ünye Net Haber', 'https://www.unyenethaber.com', 'https://www.unyenethaber.com/rss.xml', '#00838F', 60, true],
+  ['unyegundem', 'Ünye Gündem', 'https://www.unyegundemhaber.com', 'https://www.unyegundemhaber.com/feed', '#2E7D32', 61, true],
+  ['unyemedya', 'Ünye Medya', 'https://www.unyemedya.com', 'https://www.unyemedya.com/rss.xml', '#283593', 62, true],
+  ['unyehaber', 'Ünye Haber', 'https://www.unyehaber.net', 'https://www.unyehaber.net/rss', '#4E342E', 63, true],
+  ['unyesosyal', 'Ünye Sosyal', 'https://unyesosyal.com.tr', 'https://unyesosyal.com.tr/feed', '#D81B60', 64, true],
+  ['fatsasoz', 'Fatsa Söz', 'https://www.fatsasozgazetesi.com', 'https://www.fatsasozgazetesi.com/feed/', '#F9A825', 70, true],
+  ['fatsagunes', 'Güneş Gazetesi Fatsa', 'https://www.gunesgazetesi.net', 'https://www.gunesgazetesi.net/rss.xml', '#E65100', 71, true],
 ];
 const FIRST_ADMINS = ['onurbalci52@gmail.com'];
 
