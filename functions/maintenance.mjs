@@ -2,7 +2,7 @@
 //   recategorize — elle düzeltilmemiş tüm haberlerin kategorisini yeni kurallarla yeniden hesaplar
 import { initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { classify } from './category.js';
+import { classify, isNotice } from './category.js';
 import { locality } from './locality.js';
 import { mergeServices } from './services.js';
 
@@ -17,6 +17,15 @@ if (task === 'recategorize') {
   let n = 0;
   for (const d of snap.docs) {
     const a = d.data();
+    if (isNotice(a.title) && !a.hidden) {
+      batch.update(d.ref, { hidden: true, hiddenReason: 'ilan', visible: false, pinned: false });
+      moves['ilan → gizlendi'] = (moves['ilan → gizlendi'] ?? 0) + 1;
+      if (++n % 400 === 0) {
+        await batch.commit();
+        batch = db.batch();
+      }
+      continue;
+    }
     if (a.manual?.category) continue;
     const cat = classify({ labels: a.labels ?? [], title: a.title, summary: a.summary ?? '', link: a.link });
     if (cat === a.category) continue;

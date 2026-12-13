@@ -60,7 +60,7 @@ function render() {
       return `<a class="item" href="/h/${esc(a.id)}">
         <div class="txt"><div class="meta"><span class="dot" style="background:${esc(s?.color ?? '#888')}"></span>${esc(s?.name ?? a.sourceId)} · ${timeAgo(a.publishedAt)}${a.category && a.category !== 'Gündem' ? ` · <b>${esc(a.category)}</b>` : ''}</div>
         <h3>${esc(a.title)}</h3>${a.summary ? `<p>${esc(a.summary)}</p>` : ''}</div>
-        ${a.imageUrl ? `<img loading="lazy" src="${esc(a.imageUrl)}" alt="">` : ''}</a>`;
+        ${a.imageUrl ? `<img loading="lazy" src="${esc(a.imageUrl)}" alt="" onerror="this.remove()">` : ''}</a>`;
     })
     .join('');
   $('#more').hidden = state.done;

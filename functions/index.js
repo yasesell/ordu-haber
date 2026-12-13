@@ -17,7 +17,7 @@ import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
-import { CATEGORIES, classify } from './category.js';
+import { CATEGORIES, classify, isNotice } from './category.js';
 import { inQuiet, istParts, matchRule } from './notify-rules.js';
 import { DISTRICTS, locality } from './locality.js';
 import { breakingCondition, GENERAL_TOPIC, LEGACY_TOPIC } from './topics.js';
@@ -222,8 +222,12 @@ async function fetchSource(sourceDoc, fresh = []) {
           return;
         }
         added++;
-        fresh.push({ ...r, sourceName: s.name, active: !!s.active });
-        ops.push((b) => b.set(refs[i], { ...fields, hidden: false, pinned: false, pinnedAt: null, visible: !!s.active, createdAt: now }));
+        if (!isNotice(r.title)) fresh.push({ ...r, sourceName: s.name, active: !!s.active });
+        // İhale/resmi ilanlar otomatik gizlenir; panelde "Gizlenenler"de görünür, istenirse gösterilir
+        const notice = isNotice(r.title);
+        ops.push((b) =>
+          b.set(refs[i], { ...fields, hidden: notice, hiddenReason: notice ? 'ilan' : null, pinned: false, pinnedAt: null, visible: !!s.active && !notice, createdAt: now }),
+        );
       });
       await commitInChunks(ops);
     }

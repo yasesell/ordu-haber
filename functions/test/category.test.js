@@ -47,3 +47,22 @@ test('ünsüz yumuşaması (k→ğ, p→b)', () => {
   assert.equal(t('Kayıp kişi ölü bulundu'), 'Asayiş');
   assert.equal(t('Ünye’de kitabı tanıtıldı, imza günü yapıldı'), 'Kültür-Sanat');
 });
+
+test('kaynak etiketi metindeki açık ipucunu ezmez', () => {
+  assert.equal(
+    classify({ labels: ['Ekonomi'], title: 'Volkan Şahin’den Acı Haber! Aracının Altında Cansız Bedeni Bulundu', summary: 'AFAD ve jandarma ekiplerinin yürüttüğü arama çalışmaları sonucunda' }),
+    'Asayiş',
+  );
+});
+
+test('ihale ve resmi ilanlar haber sayılmaz', async () => {
+  const { isNotice } = await import('../category.js');
+  assert.equal(isNotice('İŞ MAKİNESİ NAKİL KAMYONU (SIRTLAMA) KİRALAMA HİZMET ALIM İŞİ'), true);
+  assert.equal(isNotice('Yedaş Bayram ilanı'), false);
+  assert.equal(isNotice('Belediye yeni ihale yöntemini anlattı'), false);
+});
+
+test('"altında" altın değildir', () => {
+  assert.notEqual(t('Aracının altında kaldı'), 'Ekonomi');
+  assert.equal(t('Gram altın 3 bin lirayı aştı'), 'Ekonomi');
+});

@@ -27,7 +27,7 @@ const RULES = {
     'polis', 'jandarma', 'kaza(?!n|nc)', 'cinayet', 'yangin', 'adliye', 'mahkeme', 'tutuklan', 'gozalti', 'supheli',
     'operasyon', 'uyusturucu', 'bica[kg]', 'silahl', 'darp', 'hirsiz', 'dolandiric', 'kacakcil', 'firari', 'cezaevi',
     'olu bulundu', 'kayip', 'kayb(?!et)', 'arama kurtarma', 'afad', 'sel(?!am|f|im|ef|ec|en|cuk)', 'heyelan', 'deprem', 'yaralandi',
-    'devrildi', 'carpisti', 'sarampol', 'asayis',
+    'devrildi', 'carpisti', 'sarampol', 'asayis', 'cansiz beden', 'olu olarak', 'intihar', 'bogul',
   ],
   Spor: [
     '[a-z]*spor(?!t)', 'futbol', 'basketbol', 'voleybol', 'hentbol', 'mac(?!er|ar)', 'gol(?!ge|ko|cuk|et|un|u\\b)',
@@ -35,7 +35,7 @@ const RULES = {
     'deplasman', 'puan durumu', 'hakem', 'kulu[pb] baskan', 'atlet', 'gures', 'milli takim', 'turnuva',
   ],
   Ekonomi: [
-    'ekonomi', 'findik', 'esnaf', 'ticaret', 'tarim', 'borsa', 'altin(?!ordu)', 'dolar', 'euro', 'zam\\b', 'zamli',
+    'ekonomi', 'findik', 'esnaf', 'ticaret', 'tarim', 'borsa', 'altin\\b', 'altin fiyat', 'gram altin', 'ceyrek', 'cumhuriyet altin', 'dolar', 'euro', 'zam\\b', 'zamli',
     'zammi', 'fiyat', 'ihracat', 'ithalat', 'kredi', 'maas', 'emekli', 'asgari ucret', 'enflasyon', 'vergi', 'sanayi',
     'yatirim', 'is dunyas', 'kooperatif', 'ziraat', 'ciftci', 'hasat', 'ihale', 'istihdam', 'kamu personeli',
   ],
@@ -82,11 +82,17 @@ const count = (text, res) => res.reduce((n, re) => n + (re.test(text) ? 1 : 0), 
  * @param {{ labels?: string[], title?: string, summary?: string, link?: string }} a
  * @returns {string} kategori
  */
-export function classify({ labels = [], title = '', summary = '', link = '' }) {
+export function classify(a) {
+  return pick(scores(a));
+}
+
+/** Kategori puanları (test ve inceleme için) */
+export function scores({ labels = [], title = '', summary = '', link = '' }) {
   const score = Object.fromEntries(Object.keys(RULES).map((k) => [k, 0]));
   for (const raw of labels) {
     const l = fold(raw);
-    for (const [re, cat] of LABELS) if (re.test(l)) score[cat] += 4;
+    // Kaynağın etiketi güçlü ama mutlak değil: başlık ve özetteki açık ipuçları onu geçebilir
+    for (const [re, cat] of LABELS) if (re.test(l)) score[cat] += 3;
   }
   const t = fold(title);
   const s = fold(summary);
@@ -101,6 +107,10 @@ export function classify({ labels = [], title = '', summary = '', link = '' }) {
   }
   // Kazada ölüm Asayiş'tir, vefat değil
   if (score.Vefat && score.Asayiş >= 3) score.Vefat = 0;
+  return score;
+}
+
+function pick(score) {
   // Başlıkta ölüm haberi varsa kişinin mesleği (öğretmen, doktor) kategoriyi belirlemez
   if (score.Vefat >= 3) return 'Vefat';
   let best = 'Gündem';
@@ -113,3 +123,7 @@ export function classify({ labels = [], title = '', summary = '', link = '' }) {
   }
   return best;
 }
+
+// İhale, satış ve kurum ilanları: haber değil, akışta gizlenir (yönetici panelden gösterebilir)
+const AD_RE = /\b(ihale ilani|hizmet alim isi|mal alim isi|yapim isi ihale|satis ilani|icra|kiraya verilecek|kiralama hizmet|ilan olunur|duyuru ilani|resmi ilan|basin ilan|ilan no)\b/;
+export const isNotice = (title) => AD_RE.test(fold(title));
