@@ -72,7 +72,7 @@ function Composer() {
             </View>
           ) : (
             <Text style={{ color: colors.muted, fontSize: 13, marginBottom: 16, lineHeight: 18 }}>
-              Bir habere bağlamak için Yönetim → Haberler'de habere dokunup "Manşet + bildirim" seç ya da haber ekranındaki kalkan simgesini kullan.
+              Bir habere bağlamak için Yönetim → Haberler'de habere dokunup "Bu haberle bildirim yaz" seç.
             </Text>
           )}
           <Field label="Başlık" value={title} onChangeText={setTitle} maxLength={80} />
@@ -81,7 +81,7 @@ function Composer() {
           <Text style={{ color: colors.textSoft, fontSize: 13.5, fontWeight: '700', marginBottom: 8 }}>Önizleme</Text>
           <View style={{ backgroundColor: colors.surface, borderRadius: 18, padding: 14, flexDirection: 'row', gap: 12, marginBottom: 20 }}>
             <View style={{ width: 36, height: 36, borderRadius: 10, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: '#fff', fontWeight: '800' }}>52</Text>
+              <Text style={{ color: '#fff', fontWeight: '800' }}>OH</Text>
             </View>
             <View style={{ flex: 1 }}>
               <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '800', fontSize: 14.5 }}>{title || 'Başlık'}</Text>

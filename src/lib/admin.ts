@@ -132,3 +132,61 @@ export const sendNotification = (title: string, body: string, articleId?: string
 export const users = () => call<AdminUser[]>('adminListAdmins');
 export const addAdmin = (email: string) => call<'added' | 'pending'>('adminAddAdmin', { email });
 export const removeAdmin = (u: AdminUser) => call('adminRemoveAdmin', u.pending ? { email: u.email } : { userId: u.user_id });
+
+// ---------------------------------------------------------------- otomatik bildirim
+
+export type NotifySettings = {
+  autoEnabled: boolean;
+  keywords: string[];
+  categories: string[];
+  sources: string[];
+  minGapMin: number;
+  dailyMax: number;
+  quietStart: number;
+  quietEnd: number;
+  maxAgeMin: number;
+  titlePrefix: string;
+};
+export type NotifyInfo = { settings: NotifySettings; today: number; last_at: string | null };
+export type NotifyPreview = { count: number; items: { id: string; title: string; source_id: string; published_at: string; why: string }[] };
+export type SentNotification = {
+  id: string;
+  title: string;
+  body: string;
+  article_id: string | null;
+  auto: boolean;
+  reason: string | null;
+  sent_by: string | null;
+  sent_at: string | null;
+};
+
+export const getNotify = () => call<NotifyInfo>('adminGetNotify');
+export const saveNotify = (s: NotifySettings) => call('adminSaveNotify', s);
+export const previewNotify = (s: Partial<NotifySettings>) => call<NotifyPreview>('adminPreviewNotify', s);
+export const notifications = () => call<SentNotification[]>('adminNotifications');
+
+// ---------------------------------------------------------------- haber düzenleme, üyeler, istatistik
+
+/** Başlık ya da kategoriyi düzeltir; kaynak sonraki okumada bunları ezmez */
+export const updateArticle = (id: string, change: { title?: string; category?: string }) => call('adminUpdateArticle', { id, ...change });
+
+export type Member = {
+  uid: string;
+  email: string;
+  name: string | null;
+  photo: string | null;
+  created_at: string | null;
+  last_login: string | null;
+  is_admin: boolean;
+  disabled: boolean;
+};
+export const members = () => call<Member[]>('adminUsers');
+
+export type Insights = {
+  days: { day: string; count: number }[];
+  categories: { name: string; count: number }[];
+  sources: { id: string; count: number }[];
+  notifications_week: number;
+  notifications_auto_week: number;
+};
+export const insights = () => call<Insights>('adminInsights');

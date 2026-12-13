@@ -2,14 +2,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { AdminGate } from '../../components/AdminGate';
 import { EmptyState } from '../../components/cards';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text, TextInput } from '../../components/Text';
 import * as admin from '../../lib/admin';
 import { useSources } from '../../lib/hooks';
-import { timeAgo } from '../../lib/news';
+import { CATEGORIES, timeAgo } from '../../lib/news';
+import { Button } from '../../components/ui';
 import { useApp } from '../../lib/store';
 import { errorText } from '../../lib/firebase';
 
@@ -70,55 +71,146 @@ function ArticlesList() {
   const patch = (id: string, change: Partial<admin.AdminArticle>) =>
     setItems((l) => l?.map((x) => (x.id === id ? { ...x, ...change } : change.pinned_at ? { ...x, pinned_at: null } : x)) ?? null);
 
+  const [sel, setSel] = useState<admin.AdminArticle | null>(null);
+  const [mode, setMode] = useState<'menu' | 'title' | 'category'>('menu');
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
   const act = (a: admin.AdminArticle) => {
+    setMode('menu');
+    setSel(a);
+  };
+  const close = () => setSel(null);
+  const run = async (fn: () => Promise<unknown>, after: () => void, done?: string) => {
+    setBusy(true);
+    try {
+      await fn();
+      after();
+      close();
+      if (done) Alert.alert('Tamam', done);
+    } catch (e) {
+      Alert.alert('Yapılamadı', errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const sheet = sel && (() => {
+    const a = sel;
     const pinned = !!a.pinned_at;
-    Alert.alert(a.title, undefined, [
+    if (mode === 'title')
+      return (
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>Başlığı düzenle</Text>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            multiline
+            autoFocus
+            maxLength={300}
+            style={[styles.edit, { backgroundColor: colors.bg, borderColor: colors.border, color: colors.text }]}
+          />
+          <Text style={{ color: colors.muted, fontSize: 12.5 }}>Kaynak sonraki okumada bu başlığı değiştirmez.</Text>
+          <Button
+            label="Kaydet"
+            icon="checkmark"
+            busy={busy}
+            disabled={draft.trim().length < 5}
+            onPress={() => run(() => admin.updateArticle(a.id, { title: draft.trim() }), () => patch(a.id, { title: draft.trim() }))}
+          />
+        </View>
+      );
+    if (mode === 'category')
+      return (
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: colors.text, fontWeight: '800', fontSize: 16 }}>Kategori</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {CATEGORIES.filter((c) => c !== 'Tümü').map((c) => {
+              const on = a.category === c;
+              return (
+                <Pressable
+                  key={c}
+                  disabled={busy}
+                  onPress={() => run(() => admin.updateArticle(a.id, { category: c }), () => patch(a.id, { category: c }))}
+                  style={[styles.chip, { backgroundColor: on ? colors.accent : colors.bg, borderColor: on ? colors.accent : colors.border }]}
+                >
+                  <Text style={{ color: on ? '#fff' : colors.textSoft, fontWeight: '700', fontSize: 13.5 }}>{c}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      );
+    const items: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; danger?: boolean }[] = [
       {
-        text: pinned ? 'Manşetten kaldır' : 'Manşete sabitle',
-        onPress: async () => {
-          try {
-            await admin.setPinned(a.id, !pinned);
-            patch(a.id, { pinned_at: pinned ? null : new Date().toISOString(), is_hidden: false });
-          } catch (e) {
-            Alert.alert('Yapılamadı', errorText(e));
-          }
-        },
+        icon: pinned ? 'pin-outline' : 'pin',
+        label: pinned ? 'Manşetten kaldır' : 'Manşete sabitle',
+        onPress: () => run(() => admin.setPinned(a.id, !pinned), () => patch(a.id, { pinned_at: pinned ? null : new Date().toISOString(), is_hidden: false })),
       },
       ...(pinned
         ? []
         : [
             {
-              text: 'Manşet + bildirim gönder',
-              onPress: async () => {
-                try {
-                  await admin.setPinned(a.id, true, true);
-                  patch(a.id, { pinned_at: new Date().toISOString(), is_hidden: false });
-                  Alert.alert('Gönderildi', 'Haber manşete sabitlendi ve bildirim gönderildi.');
-                } catch (e) {
-                  Alert.alert('Yapılamadı', errorText(e));
-                }
-              },
+              icon: 'megaphone-outline' as const,
+              label: 'Manşet + hemen bildirim',
+              onPress: () =>
+                run(
+                  () => admin.setPinned(a.id, true, true),
+                  () => patch(a.id, { pinned_at: new Date().toISOString(), is_hidden: false }),
+                  'Haber manşete sabitlendi ve bildirim gönderildi.',
+                ),
             },
           ]),
       {
-        text: a.is_hidden ? 'Yeniden göster' : 'Gizle',
-        style: a.is_hidden ? 'default' : 'destructive',
-        onPress: async () => {
-          try {
-            await admin.setHidden(a.id, !a.is_hidden);
-            patch(a.id, a.is_hidden ? { is_hidden: false } : { is_hidden: true, pinned_at: null });
-          } catch (e) {
-            Alert.alert('Yapılamadı', errorText(e));
-          }
+        icon: 'create-outline',
+        label: 'Bu haberle bildirim yaz',
+        onPress: () => {
+          close();
+          router.push({ pathname: '/yonetim/bildirim', params: { articleId: a.id } });
         },
       },
-      { text: 'Vazgeç', style: 'cancel' },
-    ]);
-  };
+      {
+        icon: 'text-outline',
+        label: 'Başlığı düzenle',
+        onPress: () => {
+          setDraft(a.title);
+          setMode('title');
+        },
+      },
+      { icon: 'pricetag-outline', label: `Kategori: ${a.category ?? 'yok'}`, onPress: () => setMode('category') },
+      {
+        icon: 'open-outline',
+        label: 'Uygulamada aç',
+        onPress: () => {
+          close();
+          router.push({ pathname: '/haber/[id]', params: { id: a.id } });
+        },
+      },
+      {
+        icon: a.is_hidden ? 'eye-outline' : 'eye-off-outline',
+        label: a.is_hidden ? 'Yeniden göster' : 'Gizle',
+        danger: !a.is_hidden,
+        onPress: () => run(() => admin.setHidden(a.id, !a.is_hidden), () => patch(a.id, a.is_hidden ? { is_hidden: false } : { is_hidden: true, pinned_at: null })),
+      },
+    ];
+    return (
+      <View>
+        <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', fontSize: 15.5, marginBottom: 6 }}>
+          {a.title}
+        </Text>
+        {items.map((it) => (
+          <Pressable key={it.label} disabled={busy} onPress={it.onPress} style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}>
+            <Ionicons name={it.icon} size={20} color={it.danger ? '#C62828' : colors.accent} />
+            <Text style={{ color: it.danger ? '#C62828' : colors.text, fontSize: 15, fontWeight: '600' }}>{it.label}</Text>
+          </Pressable>
+        ))}
+        {busy ? <ActivityIndicator color={colors.accent} style={{ marginTop: 6 }} /> : null}
+      </View>
+    );
+  })();
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
-      <ScreenHeader back title="Haberler" subtitle="Dokun: manşete sabitle ya da gizle" />
+      <ScreenHeader back title="Haberler" subtitle="Dokun: manşet, bildirim, düzenle, gizle" />
       <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Ionicons name="search" size={18} color={colors.muted} />
         <TextInput
@@ -197,6 +289,15 @@ function ArticlesList() {
         }}
         ListFooterComponent={<View style={{ height: 30 }} />}
       />
+      <Modal visible={!!sel} transparent animationType="slide" onRequestClose={close}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+          <Pressable style={styles.backdrop} onPress={close} />
+          <View style={[styles.sheet, { backgroundColor: colors.surface }]}>
+            <View style={[styles.grip, { backgroundColor: colors.border }]} />
+            {sheet}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
@@ -215,4 +316,9 @@ const styles = StyleSheet.create({
   chip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 999, borderWidth: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
   thumb: { width: 64, height: 64, borderRadius: 12 },
+  backdrop: { flex: 1, backgroundColor: '#0008' },
+  sheet: { paddingHorizontal: 20, paddingTop: 10, paddingBottom: 34, borderTopLeftRadius: 24, borderTopRightRadius: 24 },
+  grip: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, marginBottom: 14 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 },
+  edit: { borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, minHeight: 90, fontSize: 15.5, textAlignVertical: 'top' },
 });

@@ -9,6 +9,7 @@ import { Button, Card, ListRow, SectionLabel } from '../../components/ui';
 import * as admin from '../../lib/admin';
 import { timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
+import { useSources } from '../../lib/hooks';
 import { errorText } from '../../lib/firebase';
 
 export default function AdminHome() {
@@ -22,6 +23,9 @@ export default function AdminHome() {
 function Dashboard() {
   const { colors } = useApp();
   const [stats, setStats] = useState<admin.AdminStats | null>(null);
+  const [ins, setIns] = useState<admin.Insights | null>(null);
+  const [auto, setAuto] = useState<admin.NotifyInfo | null>(null);
+  const { map: srcMap } = useSources();
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [fetching, setFetching] = useState(false);
@@ -30,6 +34,8 @@ function Dashboard() {
     try {
       setStats(await admin.stats());
       setError(null);
+      admin.insights().then(setIns, () => {});
+      admin.getNotify().then(setAuto, () => {});
     } catch (e) {
       setError(errorText(e));
     }
@@ -114,6 +120,24 @@ function Dashboard() {
         <Button label={fetching ? 'Kaynaklar okunuyor…' : 'Tüm kaynakları şimdi güncelle'} icon="refresh" busy={fetching} onPress={fetchNow} />
       </View>
 
+      <SectionLabel>Bildirimler</SectionLabel>
+      <Card>
+        <ListRow
+          icon="flash-outline"
+          label="Otomatik son dakika"
+          value={auto ? (auto.settings.autoEnabled ? `Açık · bugün ${auto.today}/${auto.settings.dailyMax}` : 'Kapalı') : undefined}
+          onPress={() => router.push('/yonetim/otomatik')}
+        />
+        <ListRow icon="send-outline" label="Elle bildirim gönder" onPress={() => router.push('/yonetim/bildirim')} />
+        <ListRow
+          icon="time-outline"
+          label="Bildirim geçmişi"
+          value={ins ? `7 günde ${ins.notifications_week}` : undefined}
+          onPress={() => router.push('/yonetim/gecmis')}
+          last
+        />
+      </Card>
+
       <SectionLabel>Yönet</SectionLabel>
       <Card>
         <ListRow icon="albums-outline" label="Kaynaklar" value={stats ? String(stats.sources_active) : undefined} onPress={() => router.push('/yonetim/kaynaklar')} />
@@ -123,9 +147,30 @@ function Dashboard() {
           value={stats ? `${stats.pinned ? '1 manşet · ' : ''}${stats.hidden} gizli` : undefined}
           onPress={() => router.push('/yonetim/haberler')}
         />
-        <ListRow icon="notifications-outline" label="Bildirim gönder" onPress={() => router.push('/yonetim/bildirim')} />
+        <ListRow icon="people-outline" label="Üyeler" value={stats ? String(stats.users) : undefined} onPress={() => router.push('/yonetim/uyeler')} />
         <ListRow icon="shield-checkmark-outline" label="Yöneticiler" onPress={() => router.push('/yonetim/yoneticiler')} last />
       </Card>
+
+      {ins && (
+        <>
+          <SectionLabel>Son 7 gün</SectionLabel>
+          <Card style={{ paddingVertical: 14 }}>
+            <Bars data={ins.days.map((d) => ({ label: dayLabel(d.day), value: d.count }))} color={colors.accent} />
+          </Card>
+          <SectionLabel>Kategoriler (7 gün)</SectionLabel>
+          <Card style={{ paddingVertical: 10 }}>
+            {ins.categories.slice(0, 8).map((c) => (
+              <Meter key={c.name} label={c.name} value={c.count} max={ins.categories[0]?.count ?? 1} color={colors.accent} />
+            ))}
+          </Card>
+          <SectionLabel>Kaynaklar (7 gün)</SectionLabel>
+          <Card style={{ paddingVertical: 10 }}>
+            {ins.sources.map((x) => (
+              <Meter key={x.id} label={srcMap[x.id]?.name ?? x.id} value={x.count} max={ins.sources[0]?.count ?? 1} color={srcMap[x.id]?.color ?? colors.accent} />
+            ))}
+          </Card>
+        </>
+      )}
 
       {stats && (
         <>
@@ -140,6 +185,48 @@ function Dashboard() {
         </>
       )}
     </ScrollView>
+  );
+}
+
+const DAYS = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+const dayLabel = (d: string) => DAYS[new Date(`${d}T12:00:00`).getDay()];
+
+function Bars({ data, color }: { data: { label: string; value: number }[]; color: string }) {
+  const { colors } = useApp();
+  const max = Math.max(1, ...data.map((d) => d.value));
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: 140 }}>
+      {data.map((d, i) => (
+        <View key={i} style={{ flex: 1, alignItems: 'center', gap: 4 }} accessibilityLabel={`${d.label}: ${d.value} haber`}>
+          <Text style={{ color: colors.textSoft, fontSize: 11, fontWeight: '700' }}>{d.value}</Text>
+          <View
+            style={{
+              width: '70%',
+              height: Math.max(3, (d.value / max) * 92),
+              backgroundColor: i === data.length - 1 ? color : `${color}88`,
+              borderTopLeftRadius: 4,
+              borderTopRightRadius: 4,
+            }}
+          />
+          <Text style={{ color: colors.muted, fontSize: 11 }}>{d.label}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function Meter({ label, value, max, color }: { label: string; value: number; max: number; color: string }) {
+  const { colors } = useApp();
+  return (
+    <View style={{ paddingVertical: 6 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 5 }}>
+        <Text style={{ color: colors.text, fontSize: 13.5, fontWeight: '600' }}>{label}</Text>
+        <Text style={{ color: colors.textSoft, fontSize: 13, fontWeight: '700' }}>{value}</Text>
+      </View>
+      <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.surface2 }}>
+        <View style={{ height: 6, borderRadius: 3, width: `${Math.max(2, (value / max) * 100)}%`, backgroundColor: color }} />
+      </View>
+    </View>
   );
 }
 

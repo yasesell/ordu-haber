@@ -202,7 +202,7 @@ async function commitInChunks(ops) {
 }
 
 /** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna dokunmaz. */
-async function fetchSource(sourceDoc) {
+async function fetchSource(sourceDoc, fresh = []) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
   try {
@@ -213,9 +213,14 @@ async function fetchSource(sourceDoc) {
       const snaps = await db.getAll(...refs);
       const ops = rows.map((r, i) => {
         const { id, ...fields } = r;
-        return snaps[i].exists
-          ? (b) => b.update(refs[i], { ...fields, visible: !!s.active && !snaps[i].get('hidden') })
-          : (b) => b.set(refs[i], { ...fields, hidden: false, pinned: false, pinnedAt: null, visible: !!s.active, createdAt: now });
+        if (snaps[i].exists) {
+          const keep = snaps[i].get('manual') ?? {};
+          const upd = { ...fields, visible: !!s.active && !snaps[i].get('hidden') };
+          for (const k of Object.keys(keep)) delete upd[k];
+          return (b) => b.update(refs[i], upd);
+        }
+        fresh.push({ ...r, sourceName: s.name, active: !!s.active });
+        return (b) => b.set(refs[i], { ...fields, hidden: false, pinned: false, pinnedAt: null, visible: !!s.active, createdAt: now });
       });
       await commitInChunks(ops);
     }
@@ -255,8 +260,15 @@ async function runFetch({ force = false, all = false, source } = {}) {
     docs = (all ? await col.get() : await col.where('active', '==', true).get()).docs;
   }
   const todo = docs.filter((d) => force || !d.get('lastFetchedAt') || d.get('lastFetchedAt').toMillis() < Date.now() - THROTTLE_MS);
-  const results = await Promise.all(todo.map(fetchSource));
-  return { refreshed: results.length, skipped: docs.length - todo.length, results };
+  const fresh = [];
+  const results = await Promise.all(todo.map((d) => fetchSource(d, fresh)));
+  let auto = null;
+  try {
+    auto = await autoNotify(fresh);
+  } catch (e) {
+    logger.error('Otomatik bildirim hatası', e);
+  }
+  return { refreshed: results.length, skipped: docs.length - todo.length, results, fresh: fresh.length, auto };
 }
 
 async function cleanup() {
@@ -386,12 +398,88 @@ export const adminSetHidden = onCall(callOpts, async (req) => {
   return { ok: true };
 });
 
+// ---------------------------------------------------------------- otomatik "son dakika" bildirimi
+
+const notifyRef = () => db.collection('config').doc('notify');
+const notifyStateRef = () => db.collection('config').doc('notifyState');
+const DEFAULT_NOTIFY = {
+  autoEnabled: true,
+  keywords: ['son dakika', 'flaş', 'acı haber', 'sıcak gelişme', 'acil'],
+  categories: [],
+  sources: [],
+  minGapMin: 30,
+  dailyMax: 5,
+  quietStart: 23,
+  quietEnd: 7,
+  maxAgeMin: 120,
+  titlePrefix: 'Son dakika',
+};
+
+async function getNotifySettings() {
+  const snap = await notifyRef().get();
+  return { ...DEFAULT_NOTIFY, ...(snap.exists ? snap.data() : {}) };
+}
+
+const istParts = (d = new Date()) => {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(d);
+  const g = (t) => f.find((x) => x.type === t)?.value;
+  return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: Number(g('hour')) % 24 };
+};
+const inQuiet = (h, s) => (s.quietStart === s.quietEnd ? false : s.quietStart > s.quietEnd ? h >= s.quietStart || h < s.quietEnd : h >= s.quietStart && h < s.quietEnd);
+const lc = (x) => String(x ?? '').toLocaleLowerCase('tr-TR');
+
+/** Bir haber otomatik bildirim kurallarına uyuyor mu? Uyuyorsa nedeni döner. */
+function matchRule(a, s) {
+  if (s.sources?.length && !s.sources.includes(a.sourceId)) return null;
+  const t = lc(a.title);
+  const kw = (s.keywords ?? []).find((k) => k && t.includes(lc(k)));
+  if (kw) return `"${kw}"`;
+  if (s.categories?.includes(a.category)) return a.category;
+  return null;
+}
+
+/** Yeni gelen haberlerden kurallara uyan en yenisini, sınırlar içinde abonelere bildirir. */
+async function autoNotify(fresh) {
+  if (!fresh.length) return null;
+  const s = await getNotifySettings();
+  if (!s.autoEnabled) return { skipped: 'kapalı' };
+  const now = Date.now();
+  const cands = fresh
+    .filter((a) => a.active && now - a.publishedAt.toMillis() <= s.maxAgeMin * 60_000)
+    .map((a) => ({ a, why: matchRule(a, s) }))
+    .filter((x) => x.why)
+    .sort((x, y) => y.a.publishedAt.toMillis() - x.a.publishedAt.toMillis());
+  if (!cands.length) return { skipped: 'uyan yok' };
+  const { day, hour } = istParts();
+  if (inQuiet(hour, s)) return { skipped: 'sessiz saat' };
+  const pick = cands[0];
+  const ok = await db.runTransaction(async (tx) => {
+    const st = (await tx.get(notifyStateRef())).data() ?? {};
+    const count = st.day === day ? st.count ?? 0 : 0;
+    if (count >= s.dailyMax) return 'günlük sınır';
+    if (st.lastAt && now - st.lastAt < s.minGapMin * 60_000) return 'aralık';
+    tx.set(notifyStateRef(), { day, count: count + 1, lastAt: now }, { merge: true });
+    return true;
+  });
+  if (ok !== true) return { skipped: ok };
+  const a = pick.a;
+  const title = `${s.titlePrefix || 'Son dakika'} · ${a.sourceName}`.slice(0, 80);
+  await sendHeadline({ title, body: a.title, articleId: a.id, imageUrl: a.imageUrl ?? undefined });
+  await db.collection('articles').doc(a.id).update({ notifiedAt: FieldValue.serverTimestamp() });
+  await db.collection('notifications').add({ title, body: a.title, articleId: a.id, auto: true, reason: pick.why, sentBy: null, sentAt: FieldValue.serverTimestamp() });
+  logger.info('Otomatik bildirim gönderildi', { id: a.id, why: pick.why });
+  return { sent: a.id, why: pick.why };
+}
+
+/** Elle gönderimler de aralık sayacını başlatır (art arda iki bildirim gitmesin) */
+const markManualSend = () => notifyStateRef().set({ lastAt: Date.now() }, { merge: true });
+
 async function sendHeadline({ title, body, articleId, imageUrl }) {
   const message = {
     topic: NOTIFY_TOPIC,
     notification: { title, body, ...(imageUrl ? { imageUrl } : {}) },
     data: articleId ? { articleId } : {},
-    android: { priority: 'high', notification: { color: '#D7263D', ...(imageUrl ? { imageUrl } : {}) } },
+    android: { priority: 'high', notification: { color: '#6B21A8', ...(imageUrl ? { imageUrl } : {}) } },
     apns: { payload: { aps: { sound: 'default' } }, ...(imageUrl ? { fcmOptions: { imageUrl } } : {}) },
   };
   return getMessaging().send(message);
@@ -411,7 +499,9 @@ export const adminSetPinned = onCall(callOpts, async (req) => {
     await ref.update({ pinned: true, pinnedAt: FieldValue.serverTimestamp(), hidden: false, visible: !!src.get('active') });
     if (notify) {
       await sendHeadline({ title: 'Ordu Haber · Manşet', body: snap.get('title'), articleId: snap.id, imageUrl: snap.get('imageUrl') });
-      await db.collection('notifications').add({ title: 'Ordu Haber · Manşet', body: snap.get('title'), articleId: snap.id, sentBy: uid, sentAt: FieldValue.serverTimestamp() });
+      await db.collection('notifications').add({ title: 'Ordu Haber · Manşet', body: snap.get('title'), articleId: snap.id, auto: false, sentBy: uid, sentAt: FieldValue.serverTimestamp() });
+      await snap.ref.update({ notifiedAt: FieldValue.serverTimestamp() });
+      await markManualSend();
     }
   } else {
     await ref.update({ pinned: false, pinnedAt: null });
@@ -429,7 +519,8 @@ export const adminNotify = onCall(callOpts, async (req) => {
   let imageUrl;
   if (articleId) imageUrl = (await db.collection('articles').doc(articleId).get()).get('imageUrl') ?? undefined;
   await sendHeadline({ title, body, articleId, imageUrl });
-  await db.collection('notifications').add({ title, body, articleId: articleId ?? null, sentBy: uid, sentAt: FieldValue.serverTimestamp() });
+  await db.collection('notifications').add({ title, body, articleId: articleId ?? null, auto: false, sentBy: uid, sentAt: FieldValue.serverTimestamp() });
+  await markManualSend();
   return { ok: true };
 });
 
@@ -474,6 +565,156 @@ export const adminRemoveAdmin = onCall(callOpts, async (req) => {
   }
   if (email) await db.collection('pendingAdmins').doc(String(email).toLowerCase()).delete();
   return { ok: true };
+});
+
+// ---------------------------------------------------------------- yönetim: bildirim ayarları ve geçmişi
+
+const CATS = ['Gündem', 'Asayiş', 'Spor', 'Ekonomi', 'Siyaset', 'Eğitim', 'Sağlık', 'Kültür-Sanat'];
+const clampInt = (v, lo, hi, def) => {
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : def;
+};
+
+export const adminGetNotify = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const [s, st] = await Promise.all([getNotifySettings(), notifyStateRef().get()]);
+  const { day } = istParts();
+  const state = st.data() ?? {};
+  return {
+    settings: s,
+    today: state.day === day ? state.count ?? 0 : 0,
+    last_at: state.lastAt ? new Date(state.lastAt).toISOString() : null,
+  };
+});
+
+export const adminSaveNotify = onCall(callOpts, async (req) => {
+  const uid = await requireAdmin(req);
+  const d = req.data ?? {};
+  const words = (Array.isArray(d.keywords) ? d.keywords : String(d.keywords ?? '').split(','))
+    .map((k) => String(k).trim())
+    .filter((k) => k.length >= 2)
+    .slice(0, 30);
+  const s = {
+    autoEnabled: !!d.autoEnabled,
+    keywords: [...new Set(words)],
+    categories: (Array.isArray(d.categories) ? d.categories : []).filter((c) => CATS.includes(c)),
+    sources: (Array.isArray(d.sources) ? d.sources : []).map(String).slice(0, 50),
+    minGapMin: clampInt(d.minGapMin, 5, 720, 30),
+    dailyMax: clampInt(d.dailyMax, 0, 50, 5),
+    quietStart: clampInt(d.quietStart, 0, 23, 23),
+    quietEnd: clampInt(d.quietEnd, 0, 23, 7),
+    maxAgeMin: clampInt(d.maxAgeMin, 15, 1440, 120),
+    titlePrefix: String(d.titlePrefix ?? 'Son dakika').trim().slice(0, 30) || 'Son dakika',
+    updatedBy: uid,
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  await notifyRef().set(s);
+  return { ok: true };
+});
+
+/** Ayarları kaydetmeden önce dene: son 24 saatte hangi haberler kurala uyardı? */
+export const adminPreviewNotify = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const s = { ...(await getNotifySettings()), ...(req.data ?? {}) };
+  if (!Array.isArray(s.keywords)) s.keywords = String(s.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+  const dayAgo = Timestamp.fromMillis(Date.now() - 86_400_000);
+  const snap = await db.collection('articles').where('publishedAt', '>', dayAgo).orderBy('publishedAt', 'desc').limit(400).get();
+  const rows = snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((a) => a.visible)
+    .map((a) => ({ id: a.id, title: a.title, source_id: a.sourceId, published_at: a.publishedAt.toDate().toISOString(), why: matchRule(a, s) }))
+    .filter((a) => a.why);
+  return { count: rows.length, items: rows.slice(0, 30) };
+});
+
+export const adminNotifications = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const snap = await db.collection('notifications').orderBy('sentAt', 'desc').limit(60).get();
+  const senders = [...new Set(snap.docs.map((d) => d.get('sentBy')).filter(Boolean))];
+  const users = senders.length ? (await getAuth().getUsers(senders.map((uid) => ({ uid })))).users : [];
+  const byId = Object.fromEntries(users.map((u) => [u.uid, u.email]));
+  return snap.docs.map((d) => ({
+    id: d.id,
+    title: d.get('title'),
+    body: d.get('body'),
+    article_id: d.get('articleId') ?? null,
+    auto: !!d.get('auto'),
+    reason: d.get('reason') ?? null,
+    sent_by: d.get('sentBy') ? byId[d.get('sentBy')] ?? 'yönetici' : null,
+    sent_at: d.get('sentAt')?.toDate().toISOString() ?? null,
+  }));
+});
+
+// ---------------------------------------------------------------- yönetim: haber düzenleme, üyeler, istatistik
+
+/** Başlık / kategori düzeltir; RSS sonraki okumada bu alanları ezmez */
+export const adminUpdateArticle = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const { id, title, category } = req.data ?? {};
+  const ref = db.collection('articles').doc(String(id));
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Haber bulunamadı');
+  const upd = {};
+  const manual = { ...(snap.get('manual') ?? {}) };
+  if (typeof title === 'string') {
+    const t = title.trim().slice(0, 300);
+    if (t.length < 5) throw new HttpsError('invalid-argument', 'Başlık çok kısa');
+    upd.title = t;
+    manual.title = true;
+  }
+  if (typeof category === 'string') {
+    if (!CATS.includes(category)) throw new HttpsError('invalid-argument', 'Geçersiz kategori');
+    upd.category = category;
+    manual.category = true;
+  }
+  if (!Object.keys(upd).length) return { ok: true };
+  await ref.update({ ...upd, manual });
+  return { ok: true };
+});
+
+export const adminUsers = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const [admins, page] = await Promise.all([db.collection('admins').get(), getAuth().listUsers(1000)]);
+  const adminIds = new Set(admins.docs.map((d) => d.id));
+  return page.users
+    .map((u) => ({
+      uid: u.uid,
+      email: u.email ?? '',
+      name: u.displayName ?? null,
+      photo: u.photoURL ?? null,
+      created_at: u.metadata.creationTime ? new Date(u.metadata.creationTime).toISOString() : null,
+      last_login: u.metadata.lastSignInTime ? new Date(u.metadata.lastSignInTime).toISOString() : null,
+      is_admin: adminIds.has(u.uid),
+      disabled: u.disabled,
+    }))
+    .sort((a, b) => (b.last_login ?? '').localeCompare(a.last_login ?? ''));
+});
+
+/** Son 7 günün haber sayıları: gün, kategori ve kaynak kırılımı */
+export const adminInsights = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const since = Timestamp.fromMillis(Date.now() - 7 * 86_400_000);
+  const [snap, notif] = await Promise.all([
+    db.collection('articles').where('publishedAt', '>', since).orderBy('publishedAt', 'desc').limit(2000).get(),
+    db.collection('notifications').where('sentAt', '>', since).get(),
+  ]);
+  const days = {};
+  for (let i = 6; i >= 0; i--) days[istParts(new Date(Date.now() - i * 86_400_000)).day] = 0;
+  const cats = {};
+  const srcs = {};
+  for (const d of snap.docs) {
+    const day = istParts(d.get('publishedAt').toDate()).day;
+    if (day in days) days[day]++;
+    cats[d.get('category') ?? 'Gündem'] = (cats[d.get('category') ?? 'Gündem'] ?? 0) + 1;
+    srcs[d.get('sourceId')] = (srcs[d.get('sourceId')] ?? 0) + 1;
+  }
+  return {
+    days: Object.entries(days).map(([day, count]) => ({ day, count })),
+    categories: Object.entries(cats).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+    sources: Object.entries(srcs).map(([id, count]) => ({ id, count })).sort((a, b) => b.count - a.count),
+    notifications_week: notif.size,
+    notifications_auto_week: notif.docs.filter((d) => d.get('auto')).length,
+  };
 });
 
 // ---------------------------------------------------------------- tetikleyiciler
