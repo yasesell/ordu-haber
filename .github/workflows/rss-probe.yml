@@ -18,8 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: inputs.mode != 'page'
-        run: python3 .github/scripts/rss-probe.py ${{ inputs.sites }}
+        run: python3 .github/scripts/rss-probe.py $SITES
+        env:
+          SITES: ${{ inputs.sites }}
       - if: inputs.mode == 'page'
-        run: python3 .github/scripts/page-probe.py ${{ inputs.sites }}
+        run: python3 .github/scripts/page-probe.py $SITES
+        env:
+          SITES: ${{ inputs.sites }}
       - if: inputs.mode == 'tff'
-        run: python3 .github/scripts/tff-probe.py ${{ inputs.sites }}
+        run: python3 .github/scripts/tff-probe.py $SITES
+        env:
+          SITES: ${{ inputs.sites }}
