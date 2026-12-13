@@ -206,7 +206,8 @@ async function fetchSource(sourceDoc) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
   try {
-    const rows = parseFeed(await fetchText(s.feedUrl), sourceDoc.id, s.siteUrl);
+    const minTime = Date.now() - KEEP_DAYS * 86_400_000;
+    const rows = parseFeed(await fetchText(s.feedUrl), sourceDoc.id, s.siteUrl).filter((r) => r.publishedAt.toMillis() >= minTime);
     if (rows.length) {
       const refs = rows.map((r) => db.collection('articles').doc(r.id));
       const snaps = await db.getAll(...refs);
