@@ -59,7 +59,8 @@
       "@react-native-firebase/auth",
       "@react-native-firebase/crashlytics",
       "@react-native-google-signin/google-signin",
-      "./plugins/withReleaseSigning"
+      "./plugins/withReleaseSigning",
+      "./plugins/withKotlinMetadataFix"
     ],
     "experiments": {
       "typedRoutes": false

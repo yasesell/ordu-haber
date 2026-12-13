@@ -1,6 +1,7 @@
 name: Firebase yayını
 
 # Cloud Functions, Firestore kuralları/indeksleri ve web sayfalarını (gizlilik, hesap silme) yükler.
+# Not: projede Service Usage API açık olmalı (13 Ara 2026 açıldı).
 # Google'a anahtarsız bağlanır (Workload Identity Federation): yalnızca bu depo, github-deploy hesabıyla.
 on:
   push:
