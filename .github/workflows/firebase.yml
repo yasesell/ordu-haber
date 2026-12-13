@@ -55,7 +55,10 @@ jobs:
             firebaserules.googleapis.com firestore.googleapis.com fcm.googleapis.com firebaseinstallations.googleapis.com \
             runtimeconfig.googleapis.com cloudbilling.googleapis.com
       - name: Firebase'e yükle
-        run: npx -y firebase-tools@15 deploy --only firestore,functions,hosting --project "$PROJECT" --force --non-interactive
+        # İlk kurulumda Google tarafı (Cloud Build, Eventarc yetkileri) gecikebilir: başarısızsa bekleyip yeniden dener
+        run: |
+          deploy() { npx -y firebase-tools@15 deploy --only firestore,functions,hosting --project "$PROJECT" --force --non-interactive; }
+          deploy || { echo "Yeniden deneniyor (90 sn)…"; sleep 90; deploy; } || { echo "Son deneme (180 sn)…"; sleep 180; deploy; }
       - name: Başlangıç verisi
         working-directory: functions
         run: node seed.mjs
