@@ -12,7 +12,7 @@ import { errorText } from '../../lib/firebase';
 
 export default function AdminSources() {
   return (
-    <AdminGate title="Kaynaklar">
+    <AdminGate need="admin" title="Kaynaklar">
       <SourcesList />
     </AdminGate>
   );

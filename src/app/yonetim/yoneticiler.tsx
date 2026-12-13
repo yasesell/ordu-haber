@@ -12,7 +12,7 @@ import { errorText } from '../../lib/firebase';
 
 export default function AdminUsers() {
   return (
-    <AdminGate title="Yöneticiler">
+    <AdminGate need="admin" title="Yöneticiler">
       <Admins />
     </AdminGate>
   );
@@ -22,6 +22,7 @@ function Admins() {
   const { colors, account } = useApp();
   const [list, setList] = useState<admin.AdminUser[] | null>(null);
   const [email, setEmail] = useState('');
+  const [role, setNewRole] = useState<admin.Role>('editor');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -41,12 +42,13 @@ function Admins() {
   const add = async () => {
     setBusy(true);
     try {
-      const r = await admin.addAdmin(email.trim());
+      const r = await admin.addAdmin(email.trim(), role);
+      const what = role === 'editor' ? 'editör' : 'yönetici';
       Alert.alert(
-        r === 'added' ? 'Yönetici eklendi' : 'Davet kaydedildi',
+        r === 'added' ? 'Yetki verildi' : 'Davet kaydedildi',
         r === 'added'
-          ? `${email.trim()} artık yönetici. Uygulamayı yeniden açınca Yönetim bölümünü görür.`
-          : `${email.trim()} ile henüz giriş yapılmamış. Bu Google hesabıyla ilk giriş yapıldığında otomatik olarak yönetici olur.`,
+          ? `${email.trim()} artık ${what}. Uygulamayı yeniden açınca Yönetim bölümünü görür.`
+          : `${email.trim()} ile henüz giriş yapılmamış. Bu Google hesabıyla ilk giriş yapıldığında otomatik olarak ${what} olur.`,
       );
       setEmail('');
       load();
@@ -55,6 +57,30 @@ function Admins() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const changeRole = (u: admin.AdminUser) => {
+    const next: admin.Role = u.role === 'editor' ? 'admin' : 'editor';
+    Alert.alert(
+      next === 'admin' ? 'Tam yönetici yapılsın mı?' : 'Editöre çevrilsin mi?',
+      next === 'admin'
+        ? `${u.email} kaynakları, bildirimleri ve yöneticileri de yönetebilir.`
+        : `${u.email} yalnızca haberleri gizleyip düzenleyebilir ve manşet seçebilir.`,
+      [
+        { text: 'Vazgeç', style: 'cancel' },
+        {
+          text: 'Değiştir',
+          onPress: async () => {
+            try {
+              await admin.setRole(u, next);
+              load();
+            } catch (e) {
+              Alert.alert('Değiştirilemedi', errorText(e));
+            }
+          },
+        },
+      ],
+    );
   };
 
   const remove = (u: admin.AdminUser) =>
@@ -97,9 +123,19 @@ function Admins() {
                         {me ? ' (sen)' : ''}
                       </Text>
                       <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12.5 }}>
-                        {u.pending ? 'İlk girişte yönetici olacak' : u.email}
+                        {u.pending ? 'İlk girişte yetki alacak' : u.email}
                       </Text>
                     </View>
+                    <Pressable
+                      onPress={() => !me && changeRole(u)}
+                      disabled={me}
+                      style={[styles.role, { backgroundColor: u.role === 'admin' ? colors.accentSoft : colors.surface2 }]}
+                      accessibilityLabel={`Rol: ${u.role === 'admin' ? 'yönetici' : 'editör'}${me ? '' : ', değiştirmek için dokun'}`}
+                    >
+                      <Text style={{ color: u.role === 'admin' ? colors.accent : colors.textSoft, fontSize: 12, fontWeight: '800' }}>
+                        {u.role === 'admin' ? 'YÖNETİCİ' : 'EDİTÖR'}
+                      </Text>
+                    </Pressable>
                     {!me && (
                       <Pressable onPress={() => remove(u)} hitSlop={8} accessibilityLabel={`${u.email} kaldır`}>
                         <Ionicons name="close-circle-outline" size={22} color={colors.muted} />
@@ -111,8 +147,25 @@ function Admins() {
             )}
           </Card>
 
-          <SectionLabel>Yönetici ekle</SectionLabel>
+          <SectionLabel>Yetki ver</SectionLabel>
           <View style={{ marginHorizontal: 16 }}>
+            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 14 }}>
+              {(['editor', 'admin'] as const).map((r) => {
+                const on = role === r;
+                return (
+                  <Pressable
+                    key={r}
+                    onPress={() => setNewRole(r)}
+                    style={[styles.pick, { backgroundColor: on ? colors.accent : colors.surface, borderColor: on ? colors.accent : colors.border }]}
+                  >
+                    <Text style={{ color: on ? '#fff' : colors.text, fontWeight: '800', fontSize: 14 }}>{r === 'admin' ? 'Yönetici' : 'Editör'}</Text>
+                    <Text style={{ color: on ? '#ffffffcc' : colors.muted, fontSize: 12, marginTop: 2 }}>
+                      {r === 'admin' ? 'Her şey: kaynak, bildirim, yetki' : 'Haber gizle, düzenle, manşet'}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
             <Field
               label="E-posta"
               value={email}
@@ -120,9 +173,9 @@ function Admins() {
               autoCapitalize="none"
               keyboardType="email-address"
               placeholder="ornek@mail.com"
-              hint="Kişinin Google hesabının e-postası. Kaynakları ve haberleri yönetebilir, bildirim gönderebilir, başka yönetici ekleyebilir."
+              hint="Kişinin Google hesabının e-postası."
             />
-            <Button label="Yönetici yap" icon="person-add-outline" disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} busy={busy} onPress={add} />
+            <Button label={role === 'admin' ? 'Yönetici yap' : 'Editör yap'} icon="person-add-outline" disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} busy={busy} onPress={add} />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -133,4 +186,6 @@ function Admins() {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   avatar: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+  role: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  pick: { flex: 1, borderWidth: 1, borderRadius: 14, padding: 12 },
 });

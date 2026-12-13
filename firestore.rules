@@ -1,7 +1,7 @@
 rules_version = '2';
 // Ordu Haber: "haber" veritabanı erişim kuralları
 //  - Haberler herkese açık ama yalnızca görünür olanlar (visible == true); yazma yalnızca sunucudan
-//  - Kaynaklar: aktif olanlar herkese açık; ekleme/düzenleme/silme yalnızca yönetici
+//  - Kaynaklar: aktif olanlar herkese açık; değişiklik yalnızca sunucudan (yönetici fonksiyonları, işlem kaydıyla)
 //  - Kullanıcı verisi (kaydedilenler) yalnızca sahibine açık
 //  - Yönetici listeleri istemciye kapalı; işlemler Cloud Functions üzerinden
 service cloud.firestore {
@@ -26,10 +26,8 @@ service cloud.firestore {
 
     match /sources/{id} {
       allow read: if resource.data.active == true || isAdmin();
-      allow create: if isAdmin() && validSource(request.resource.data) && id.matches('^[a-z0-9-]{2,40}$');
-      allow update: if isAdmin() && validSource(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'siteUrl', 'feedUrl', 'color', 'sort', 'active']);
-      allow delete: if isAdmin();
+      // Değişiklikler işlem kaydı tutulabilsin diye yalnızca sunucu fonksiyonlarından yapılır
+      allow write: if false;
     }
 
     match /users/{uid} {

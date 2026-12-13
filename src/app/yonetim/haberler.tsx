@@ -30,7 +30,8 @@ export default function AdminArticles() {
 }
 
 function ArticlesList() {
-  const { colors } = useApp();
+  const { colors, account } = useApp();
+  const full = account?.role === 'admin';
   const { map } = useSources();
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
@@ -146,7 +147,7 @@ function ArticlesList() {
         label: pinned ? 'Manşetten kaldır' : 'Manşete sabitle',
         onPress: () => run(() => admin.setPinned(a.id, !pinned), () => patch(a.id, { pinned_at: pinned ? null : new Date().toISOString(), is_hidden: false })),
       },
-      ...(pinned
+      ...(pinned || !full
         ? []
         : [
             {
@@ -192,12 +193,13 @@ function ArticlesList() {
         onPress: () => run(() => admin.setHidden(a.id, !a.is_hidden), () => patch(a.id, a.is_hidden ? { is_hidden: false } : { is_hidden: true, pinned_at: null })),
       },
     ];
+    const shown = full ? items : items.filter((it) => it.label !== 'Bu haberle bildirim yaz');
     return (
       <View>
         <Text numberOfLines={2} style={{ color: colors.text, fontWeight: '800', fontSize: 15.5, marginBottom: 6 }}>
           {a.title}
         </Text>
-        {items.map((it) => (
+        {shown.map((it) => (
           <Pressable key={it.label} disabled={busy} onPress={it.onPress} style={({ pressed }) => [styles.action, pressed && { opacity: 0.6 }]}>
             <Ionicons name={it.icon} size={20} color={it.danger ? '#C62828' : colors.accent} />
             <Text style={{ color: it.danger ? '#C62828' : colors.text, fontSize: 15, fontWeight: '600' }}>{it.label}</Text>

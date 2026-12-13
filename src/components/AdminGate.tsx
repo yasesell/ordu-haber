@@ -7,9 +7,9 @@ import { ScreenHeader } from './ScreenHeader';
 import { Button } from './ui';
 
 /** Yönetim ekranlarını yalnızca yöneticiye gösterir (asıl koruma veritabanındaki RLS kurallarıdır) */
-export function AdminGate({ title, children }: { title: string; children: React.ReactNode }) {
+export function AdminGate({ title, children, need = 'editor' }: { title: string; children: React.ReactNode; need?: 'editor' | 'admin' }) {
   const { colors, account, authReady } = useApp();
-  if (account?.isAdmin) return <>{children}</>;
+  if (account?.isAdmin && (need === 'editor' || account.role === 'admin')) return <>{children}</>;
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ScreenHeader back title={title} />
@@ -20,7 +20,7 @@ export function AdminGate({ title, children }: { title: string; children: React.
           <EmptyState
             icon="lock-closed-outline"
             title="Bu bölüm yöneticilere özel"
-            text={account ? 'Hesabının yönetici yetkisi yok.' : 'Yönetici hesabınla giriş yap.'}
+            text={account?.isAdmin ? 'Bu ekran tam yöneticilere açık; editör hesabın burayı kullanamaz.' : account ? 'Hesabının yönetici yetkisi yok.' : 'Yönetici hesabınla giriş yap.'}
           />
           {!account && <Button label="Giriş yap" icon="log-in-outline" onPress={() => router.push('/giris')} style={{ marginHorizontal: 40 }} />}
         </>

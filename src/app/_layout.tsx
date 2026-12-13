@@ -13,7 +13,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Text } from '../components/Text';
 import { initAds } from '../lib/ads';
+import { startAppCheck } from '../lib/firebase';
 import { AppProvider, useApp } from '../lib/store';
+
+startAppCheck();
 
 // Uygulama kapalıyken gelen bildirimler: sistem gösterir, burada iş yok
 setBackgroundMessageHandler(getMessaging(), async () => undefined);

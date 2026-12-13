@@ -13,7 +13,7 @@ import { useApp } from '../../lib/store';
 
 export default function AdminNotify() {
   return (
-    <AdminGate title="Bildirim gönder">
+    <AdminGate need="admin" title="Bildirim gönder">
       <Composer />
     </AdminGate>
   );

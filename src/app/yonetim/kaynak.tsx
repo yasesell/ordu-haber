@@ -23,7 +23,7 @@ function slug(name: string): string {
 export default function SourceEditor() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   return (
-    <AdminGate title={id ? 'Kaynağı düzenle' : 'Yeni kaynak'}>
+    <AdminGate need="admin" title={id ? 'Kaynağı düzenle' : 'Yeni kaynak'}>
       <Editor id={id} />
     </AdminGate>
   );

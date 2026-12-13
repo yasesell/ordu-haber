@@ -156,10 +156,13 @@ export default function ArticleScreen() {
         .catch((e) => Alert.alert('Yapılamadı', errorText(e)));
     Alert.alert('Yönetici işlemleri', item.title, [
       { text: 'Manşete sabitle', onPress: run(() => admin.setPinned(item.id, true), 'Manşete sabitlendi') },
-      { text: 'Manşet + bildirim gönder', onPress: run(() => admin.setPinned(item.id, true, true), 'Manşete sabitlendi, bildirim gönderildi') },
+      ...(account?.role === 'admin'
+        ? [{ text: 'Manşet + bildirim gönder', onPress: run(() => admin.setPinned(item.id, true, true), 'Manşete sabitlendi, bildirim gönderildi') }]
+        : []),
       { text: 'Haberi gizle', style: 'destructive', onPress: run(() => admin.setHidden(item.id, true), 'Haber gizlendi') },
-      { text: 'Vazgeç', style: 'cancel' },
-    ]);
+      // Android bir uyarıda en fazla 3 düğme gösterir; tam yöneticide "Vazgeç" yerine dışarı dokunarak kapanır
+      ...(account?.role === 'admin' ? [] : [{ text: 'Vazgeç', style: 'cancel' as const }]),
+    ], { cancelable: true });
   }
 
   function BarBtn({ icon, label, onPress, active }: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; active?: boolean }) {

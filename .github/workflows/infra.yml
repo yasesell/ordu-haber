@@ -1,0 +1,74 @@
+name: Altyapı
+# Tek seferlik / tekrarlanabilir altyapı ayarları: yedekleme, alarmlar, bütçe uyarısı, App Check kaydı.
+# Her adım var olanı kontrol eder; tekrar çalıştırmak güvenlidir.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+env:
+  PROJECT: orduhaber-99edd
+  ALERT_EMAIL: onurbalci52@gmail.com
+  ANDROID_APP: 1:673631212657:android:6f20fa4d3fcf521368b7d0
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: alpha,beta
+      - name: API'ler
+        run: |
+          gcloud services enable monitoring.googleapis.com billingbudgets.googleapis.com firebaseappcheck.googleapis.com playintegrity.googleapis.com --project $PROJECT || echo "SONUC api: HATA"
+      - name: Günlük Firestore yedeği (14 gün saklanır)
+        run: |
+          if gcloud firestore backups schedules list --database=haber --project $PROJECT --format='value(name)' | grep -q .; then
+            echo "SONUC yedek: zaten var"
+          else
+            gcloud firestore backups schedules create --database=haber --recurrence=daily --retention=14d --project $PROJECT && echo "SONUC yedek: kuruldu" || echo "SONUC yedek: HATA"
+          fi
+      - name: E-posta bildirim kanalı ve hata alarmı
+        run: |
+          CH=$(gcloud beta monitoring channels list --project $PROJECT --filter="labels.email_address=$ALERT_EMAIL" --format='value(name)' | head -1)
+          if [ -z "$CH" ]; then
+            CH=$(gcloud beta monitoring channels create --project $PROJECT --display-name="Ordu Haber uyarıları" --type=email --channel-labels=email_address=$ALERT_EMAIL --format='value(name)') || { echo "SONUC kanal: HATA"; exit 0; }
+          fi
+          echo "SONUC kanal: $CH"
+          if gcloud alpha monitoring policies list --project $PROJECT --format='value(displayName)' | grep -q "Haber toplayıcı hatası"; then
+            echo "SONUC alarm: zaten var"; exit 0
+          fi
+          cat > policy.json <<JSON
+          {
+            "displayName": "Haber toplayıcı hatası",
+            "documentation": { "content": "Cloud Functions hata kaydı yazdı (RSS toplayıcı ya da yönetim fonksiyonları). Günlükler: Cloud Console > Logging.", "mimeType": "text/markdown" },
+            "combiner": "OR",
+            "conditions": [{
+              "displayName": "Fonksiyonlarda ERROR kaydı",
+              "conditionMatchedLog": { "filter": "resource.type=\"cloud_run_revision\" AND severity>=ERROR" }
+            }],
+            "alertStrategy": { "notificationRateLimit": { "period": "3600s" }, "autoClose": "86400s" },
+            "notificationChannels": ["$CH"]
+          }
+          JSON
+          gcloud alpha monitoring policies create --project $PROJECT --policy-from-file=policy.json && echo "SONUC alarm: kuruldu" || echo "SONUC alarm: HATA"
+      - name: Bütçe uyarısı (aylık 10 USD; %50, %90, %100)
+        run: |
+          BA=$(gcloud billing projects describe $PROJECT --format='value(billingAccountName)' | sed 's#billingAccounts/##')
+          echo "SONUC fatura hesabı: ${BA:-yok/erişilemiyor}"
+          [ -z "$BA" ] && exit 0
+          if gcloud billing budgets list --billing-account=$BA --format='value(displayName)' 2>/dev/null | grep -q "Ordu Haber"; then echo "SONUC bütçe: zaten var"; exit 0; fi
+          gcloud billing budgets create --billing-account=$BA --display-name="Ordu Haber aylık" --budget-amount=10USD \
+            --filter-projects=projects/$PROJECT --threshold-rule=percent=0.5 --threshold-rule=percent=0.9 --threshold-rule=percent=1.0 \
+            && echo "SONUC bütçe: kuruldu" || echo "SONUC bütçe: HATA (fatura hesabında yetki gerekir)"
+      - name: App Check — Play Integrity kaydı
+        run: |
+          TOKEN=$(gcloud auth print-access-token)
+          curl -s -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -H "X-Goog-User-Project: $PROJECT" \
+            "https://firebaseappcheck.googleapis.com/v1/projects/$PROJECT/apps/$ANDROID_APP/playIntegrityConfig?updateMask=tokenTtl" \
+            -d '{"tokenTtl":"3600s"}' | tee appcheck.json
+          grep -q '"name"' appcheck.json && echo "SONUC appcheck: kayıtlı" || echo "SONUC appcheck: HATA"

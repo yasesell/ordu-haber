@@ -18,6 +18,7 @@ import { getAuth } from 'firebase-admin/auth';
 import { getMessaging } from 'firebase-admin/messaging';
 import { XMLParser } from 'fast-xml-parser';
 import { CATEGORIES, classify } from './category.js';
+import { inQuiet, istParts, matchRule } from './notify-rules.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -303,15 +304,39 @@ async function cleanup() {
   return ops.length;
 }
 
+/** Yetki: 'admin' (her şey) ya da 'editor' (haber gizle/sabitle/düzenle, istatistik). Rolü olmayan eski kayıtlar admin sayılır. */
+async function roleOf(uid) {
+  if (!uid) return null;
+  const d = await db.collection('admins').doc(uid).get();
+  return d.exists ? (d.get('role') === 'editor' ? 'editor' : 'admin') : null;
+}
 async function isAdmin(uid) {
-  if (!uid) return false;
-  return (await db.collection('admins').doc(uid).get()).exists;
+  return (await roleOf(uid)) !== null;
 }
 
-async function requireAdmin(req) {
+/** need: 'editor' = panele giren herkes, 'admin' = yalnızca tam yetkili */
+async function requireAdmin(req, need = 'editor') {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Giriş yapmalısın');
-  if (!(await isAdmin(req.auth.uid))) throw new HttpsError('permission-denied', 'Bu işlem için yönetici yetkisi gerekir');
+  const role = await roleOf(req.auth.uid);
+  if (!role) throw new HttpsError('permission-denied', 'Bu işlem için yönetici yetkisi gerekir');
+  if (need === 'admin' && role !== 'admin') throw new HttpsError('permission-denied', 'Bu işlem için tam yönetici yetkisi gerekir (editör yapamaz)');
   return req.auth.uid;
+}
+
+/** Yönetim işlem kaydı: kim, ne zaman, neyi değiştirdi */
+async function audit(req, action, target, detail = {}) {
+  try {
+    await db.collection('auditLog').add({
+      uid: req.auth?.uid ?? null,
+      email: req.auth?.token?.email ?? null,
+      action,
+      target: target ?? null,
+      detail,
+      at: FieldValue.serverTimestamp(),
+    });
+  } catch (e) {
+    logger.warn('İşlem kaydı yazılamadı', e);
+  }
 }
 
 const callOpts = { cors: true, invoker: 'public' };
@@ -336,6 +361,8 @@ export const fetchFeeds = onSchedule({ schedule: 'every 15 minutes', timeZone: '
 /** Aşağı çekip yenile: herkes çağırabilir, kaynak başına 5 dk sınırlı. force/all/source yalnızca yönetici. */
 export const refresh = onCall({ ...callOpts, timeoutSeconds: 120, memory: '512MiB' }, async (req) => {
   const { force, all, source } = req.data ?? {};
+  // App Check henüz zorunlu değil: gerçek uygulamadan gelen isteklerin oranını ölçmek için kaydedilir
+  logger.info('refresh çağrısı', { appCheck: !!req.app });
   if (force || all || source) await requireAdmin(req);
   return runFetch({ force: !!force, all: !!all, source: typeof source === 'string' ? source : undefined });
 });
@@ -361,11 +388,12 @@ export const claimAdmin = onCall(callOpts, async (req) => {
     const pending = db.collection('pendingAdmins').doc(email);
     const p = await pending.get();
     if (p.exists) {
-      await db.collection('admins').doc(uid).set({ email, addedBy: p.get('addedBy') ?? null, createdAt: FieldValue.serverTimestamp() });
+      await db.collection('admins').doc(uid).set({ email, role: p.get('role') === 'editor' ? 'editor' : 'admin', addedBy: p.get('addedBy') ?? null, createdAt: FieldValue.serverTimestamp() });
       await pending.delete();
     }
   }
-  return { isAdmin: await isAdmin(uid) };
+  const role = await roleOf(uid);
+  return { isAdmin: role !== null, role };
 });
 
 /** Hesabı ve tüm kişisel veriyi siler (kaydedilenler, kullanıcı kaydı, yöneticilik, Google girişi). */
@@ -426,6 +454,7 @@ export const adminSetHidden = onCall(callOpts, async (req) => {
   if (!snap.exists) throw new HttpsError('not-found', 'Haber bulunamadı');
   const src = await db.collection('sources').doc(snap.get('sourceId')).get();
   await ref.update(hidden ? { hidden: true, pinned: false, pinnedAt: null, visible: false } : { hidden: false, visible: !!src.get('active') });
+  await audit(req, hidden ? 'article.hide' : 'article.show', snap.id, { title: snap.get('title') });
   return { ok: true };
 });
 
@@ -449,24 +478,6 @@ const DEFAULT_NOTIFY = {
 async function getNotifySettings() {
   const snap = await notifyRef().get();
   return { ...DEFAULT_NOTIFY, ...(snap.exists ? snap.data() : {}) };
-}
-
-const istParts = (d = new Date()) => {
-  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(d);
-  const g = (t) => f.find((x) => x.type === t)?.value;
-  return { day: `${g('year')}-${g('month')}-${g('day')}`, hour: Number(g('hour')) % 24 };
-};
-const inQuiet = (h, s) => (s.quietStart === s.quietEnd ? false : s.quietStart > s.quietEnd ? h >= s.quietStart || h < s.quietEnd : h >= s.quietStart && h < s.quietEnd);
-const lc = (x) => String(x ?? '').toLocaleLowerCase('tr-TR');
-
-/** Bir haber otomatik bildirim kurallarına uyuyor mu? Uyuyorsa nedeni döner. */
-function matchRule(a, s) {
-  if (s.sources?.length && !s.sources.includes(a.sourceId)) return null;
-  const t = lc(a.title);
-  const kw = (s.keywords ?? []).find((k) => k && t.includes(lc(k)));
-  if (kw) return `"${kw}"`;
-  if (s.categories?.includes(a.category)) return a.category;
-  return null;
 }
 
 /** Yeni gelen haberlerden kurallara uyan en yenisini, sınırlar içinde abonelere bildirir. */
@@ -518,8 +529,8 @@ async function sendHeadline({ title, body, articleId, imageUrl }) {
 
 /** Manşete sabitler (aynı anda tek manşet). notify: true ise abonelere bildirim gönderir. */
 export const adminSetPinned = onCall(callOpts, async (req) => {
-  const uid = await requireAdmin(req);
   const { id, pinned, notify } = req.data ?? {};
+  const uid = await requireAdmin(req, notify ? 'admin' : 'editor');
   const ref = db.collection('articles').doc(String(id));
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Haber bulunamadı');
@@ -537,12 +548,13 @@ export const adminSetPinned = onCall(callOpts, async (req) => {
   } else {
     await ref.update({ pinned: false, pinnedAt: null });
   }
+  await audit(req, pinned ? (notify ? 'article.pin+notify' : 'article.pin') : 'article.unpin', snap.id, { title: snap.get('title') });
   return { ok: true };
 });
 
 /** Serbest bildirim: başlık + metin, isteğe bağlı bir habere bağlanır. */
 export const adminNotify = onCall(callOpts, async (req) => {
-  const uid = await requireAdmin(req);
+  const uid = await requireAdmin(req, 'admin');
   const title = String(req.data?.title ?? '').trim().slice(0, 80);
   const body = String(req.data?.body ?? '').trim().slice(0, 240);
   const articleId = req.data?.articleId ? String(req.data.articleId) : undefined;
@@ -552,6 +564,7 @@ export const adminNotify = onCall(callOpts, async (req) => {
   await sendHeadline({ title, body, articleId, imageUrl });
   await db.collection('notifications').add({ title, body, articleId: articleId ?? null, auto: false, sentBy: uid, sentAt: FieldValue.serverTimestamp() });
   await markManualSend();
+  await audit(req, 'notify.send', articleId ?? null, { title, body });
   return { ok: true };
 });
 
@@ -565,36 +578,41 @@ export const adminListAdmins = onCall(callOpts, async (req) => {
       user_id: d.id,
       email: byId[d.id]?.email ?? d.get('email') ?? '',
       name: byId[d.id]?.displayName ?? null,
+      role: d.get('role') === 'editor' ? 'editor' : 'admin',
       pending: false,
       created_at: d.get('createdAt')?.toDate().toISOString() ?? null,
     })),
-    ...pending.docs.map((d) => ({ user_id: null, email: d.id, name: null, pending: true, created_at: d.get('createdAt')?.toDate().toISOString() ?? null })),
+    ...pending.docs.map((d) => ({ user_id: null, email: d.id, name: null, role: d.get('role') === 'editor' ? 'editor' : 'admin', pending: true, created_at: d.get('createdAt')?.toDate().toISOString() ?? null })),
   ];
 });
 
 export const adminAddAdmin = onCall(callOpts, async (req) => {
-  const uid = await requireAdmin(req);
+  const uid = await requireAdmin(req, 'admin');
   const email = String(req.data?.email ?? '').trim().toLowerCase();
+  const role = req.data?.role === 'editor' ? 'editor' : 'admin';
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new HttpsError('invalid-argument', 'Geçerli bir e-posta yaz');
   try {
     const u = await getAuth().getUserByEmail(email);
-    await db.collection('admins').doc(u.uid).set({ email, addedBy: uid, createdAt: FieldValue.serverTimestamp() });
+    await db.collection('admins').doc(u.uid).set({ email, role, addedBy: uid, createdAt: FieldValue.serverTimestamp() });
+    await audit(req, 'admin.add', u.uid, { email, role });
     return 'added';
   } catch (e) {
     if (e?.code !== 'auth/user-not-found') throw e;
-    await db.collection('pendingAdmins').doc(email).set({ addedBy: uid, createdAt: FieldValue.serverTimestamp() });
+    await db.collection('pendingAdmins').doc(email).set({ role, addedBy: uid, createdAt: FieldValue.serverTimestamp() });
+    await audit(req, 'admin.invite', email, { role });
     return 'pending';
   }
 });
 
 export const adminRemoveAdmin = onCall(callOpts, async (req) => {
-  const uid = await requireAdmin(req);
+  const uid = await requireAdmin(req, 'admin');
   const { userId, email } = req.data ?? {};
   if (userId) {
     if (userId === uid) throw new HttpsError('failed-precondition', 'Kendi yetkini kaldıramazsın');
     await db.collection('admins').doc(String(userId)).delete();
   }
   if (email) await db.collection('pendingAdmins').doc(String(email).toLowerCase()).delete();
+  await audit(req, 'admin.remove', userId ?? email ?? null);
   return { ok: true };
 });
 
@@ -619,7 +637,7 @@ export const adminGetNotify = onCall(callOpts, async (req) => {
 });
 
 export const adminSaveNotify = onCall(callOpts, async (req) => {
-  const uid = await requireAdmin(req);
+  const uid = await requireAdmin(req, 'admin');
   const d = req.data ?? {};
   const words = (Array.isArray(d.keywords) ? d.keywords : String(d.keywords ?? '').split(','))
     .map((k) => String(k).trim())
@@ -640,6 +658,7 @@ export const adminSaveNotify = onCall(callOpts, async (req) => {
     updatedAt: FieldValue.serverTimestamp(),
   };
   await notifyRef().set(s);
+  await audit(req, 'notify.settings', null, { autoEnabled: s.autoEnabled, keywords: s.keywords, categories: s.categories });
   return { ok: true };
 });
 
@@ -700,11 +719,12 @@ export const adminUpdateArticle = onCall(callOpts, async (req) => {
   }
   if (!Object.keys(upd).length) return { ok: true };
   await ref.update({ ...upd, manual });
+  await audit(req, 'article.edit', snap.id, { before: { title: snap.get('title'), category: snap.get('category') }, after: upd });
   return { ok: true };
 });
 
 export const adminUsers = onCall(callOpts, async (req) => {
-  await requireAdmin(req);
+  await requireAdmin(req, 'admin');
   const [admins, page] = await Promise.all([db.collection('admins').get(), getAuth().listUsers(1000)]);
   const adminIds = new Set(admins.docs.map((d) => d.id));
   return page.users
@@ -746,6 +766,89 @@ export const adminInsights = onCall(callOpts, async (req) => {
     notifications_week: notif.size,
     notifications_auto_week: notif.docs.filter((d) => d.get('auto')).length,
   };
+});
+
+// ---------------------------------------------------------------- yönetim: roller, kaynaklar, işlem kaydı
+
+export const adminSetRole = onCall(callOpts, async (req) => {
+  const uid = await requireAdmin(req, 'admin');
+  const { userId, email, role } = req.data ?? {};
+  const r = role === 'editor' ? 'editor' : 'admin';
+  if (userId) {
+    if (userId === uid) throw new HttpsError('failed-precondition', 'Kendi rolünü değiştiremezsin');
+    const ref = db.collection('admins').doc(String(userId));
+    if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Yönetici bulunamadı');
+    await ref.update({ role: r });
+  } else if (email) {
+    await db.collection('pendingAdmins').doc(String(email).toLowerCase()).update({ role: r });
+  }
+  await audit(req, 'admin.role', userId ?? email ?? null, { role: r });
+  return { ok: true };
+});
+
+const SOURCE_ID = /^[a-z0-9-]{2,40}$/;
+function cleanSource(d) {
+  const name = String(d.name ?? '').trim();
+  const siteUrl = String(d.siteUrl ?? '').trim();
+  const feedUrl = String(d.feedUrl ?? '').trim();
+  const color = String(d.color ?? '').trim();
+  const sort = clampInt(d.sort, 0, 999, 100);
+  if (name.length < 2 || name.length > 60) throw new HttpsError('invalid-argument', 'Kaynak adı 2–60 karakter olmalı');
+  if (!/^https?:\/\/.+/.test(siteUrl) || !/^https?:\/\/.+/.test(feedUrl)) throw new HttpsError('invalid-argument', 'Adresler http(s):// ile başlamalı');
+  if (!/^#[0-9A-Fa-f]{6}$/.test(color)) throw new HttpsError('invalid-argument', 'Renk #RRGGBB biçiminde olmalı');
+  return { name, siteUrl, feedUrl, color, sort, active: !!d.active };
+}
+
+export const adminSaveSource = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const id = String(req.data?.id ?? '');
+  if (!SOURCE_ID.test(id)) throw new HttpsError('invalid-argument', 'Kısa ad yalnızca küçük harf, rakam ve tire olabilir');
+  const fields = cleanSource(req.data ?? {});
+  const ref = db.collection('sources').doc(id);
+  const before = await ref.get();
+  if (req.data?.isNew) {
+    if (before.exists) throw new HttpsError('already-exists', 'Bu kısa adla bir kaynak zaten var');
+    await ref.set({ ...fields, articleCount: 0, todayCount: 0, latestAt: null, lastFetchedAt: null, lastOkAt: null, lastError: null, createdAt: FieldValue.serverTimestamp() });
+  } else {
+    if (!before.exists) throw new HttpsError('not-found', 'Kaynak bulunamadı');
+    await ref.update(fields);
+  }
+  await audit(req, req.data?.isNew ? 'source.add' : 'source.edit', id, fields);
+  return { ok: true };
+});
+
+export const adminSetSourceActive = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const id = String(req.data?.id ?? '');
+  const ref = db.collection('sources').doc(id);
+  if (!(await ref.get()).exists) throw new HttpsError('not-found', 'Kaynak bulunamadı');
+  await ref.update({ active: !!req.data?.active });
+  await audit(req, req.data?.active ? 'source.on' : 'source.off', id);
+  return { ok: true };
+});
+
+export const adminDeleteSource = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const id = String(req.data?.id ?? '');
+  const ref = db.collection('sources').doc(id);
+  const snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Kaynak bulunamadı');
+  await ref.delete();
+  await audit(req, 'source.delete', id, { name: snap.get('name') });
+  return { ok: true };
+});
+
+export const adminAuditLog = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const snap = await db.collection('auditLog').orderBy('at', 'desc').limit(150).get();
+  return snap.docs.map((d) => ({
+    id: d.id,
+    email: d.get('email'),
+    action: d.get('action'),
+    target: d.get('target'),
+    detail: d.get('detail') ?? {},
+    at: d.get('at')?.toDate().toISOString() ?? null,
+  }));
 });
 
 // ---------------------------------------------------------------- tetikleyiciler

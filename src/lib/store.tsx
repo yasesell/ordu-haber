@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getAnalytics, setAnalyticsCollectionEnabled } from '@react-native-firebase/analytics';
+import { getAnalytics, resetAnalyticsData, setAnalyticsCollectionEnabled } from '@react-native-firebase/analytics';
 import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
 import { getCrashlytics, setCrashlyticsCollectionEnabled, setUserId } from '@react-native-firebase/crashlytics';
 import {
@@ -40,7 +40,8 @@ const DEFAULTS: Persisted = { theme: 'system', textScale: 1, bookmarks: [], hidd
 const TOPIC = 'manset';
 const ADMIN_TOPIC = 'yonetim';
 
-export type Account = { id: string; email: string; name: string; photo: string | null; isAdmin: boolean };
+/** role: 'admin' tam yetkili, 'editor' haber düzenler; isAdmin = panele girebilir */
+export type Account = { id: string; email: string; name: string; photo: string | null; isAdmin: boolean; role: 'admin' | 'editor' | null };
 
 type Ctx = Persisted & {
   ready: boolean;
@@ -149,12 +150,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const loadAccount = useCallback(async (u: User) => {
     let isAdmin = false;
+    let role: Account['role'] = null;
     try {
-      isAdmin = (await call<{ isAdmin: boolean }>('claimAdmin')).isAdmin;
+      const r = await call<{ isAdmin: boolean; role?: Account['role'] }>('claimAdmin');
+      isAdmin = r.isAdmin;
+      role = r.role ?? (r.isAdmin ? 'admin' : null);
     } catch {
       /* internet yoksa yönetici durumu sonra güncellenir */
     }
-    setAccount({ id: u.uid, email: u.email ?? '', name: u.displayName ?? u.email?.split('@')[0] ?? 'Ordulu', photo: u.photoURL, isAdmin });
+    setAccount({ id: u.uid, email: u.email ?? '', name: u.displayName ?? u.email?.split('@')[0] ?? 'Ordulu', photo: u.photoURL, isAdmin, role });
     setUserId(getCrashlytics(), u.uid).catch(() => undefined);
   }, []);
 
@@ -254,6 +258,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await fbSignOut(auth()).catch(() => undefined);
         await GoogleSignin.revokeAccess().catch(() => undefined);
         await GoogleSignin.signOut().catch(() => undefined);
+        // Bu cihazdaki analiz kimliğini sıfırla; Crashlytics'teki kullanıcı kimliğini boşalt
+        await resetAnalyticsData(getAnalytics()).catch(() => undefined);
+        await setUserId(getCrashlytics(), '').catch(() => undefined);
         clearLocalAccountData();
       },
       refreshAccount: async () => {

@@ -1,4 +1,5 @@
 import { getApp } from '@react-native-firebase/app';
+import { initializeAppCheck, ReactNativeFirebaseAppCheckProvider } from '@react-native-firebase/app-check';
 import { getAuth } from '@react-native-firebase/auth';
 import { getFirestore } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
@@ -13,6 +14,26 @@ export const REGION = 'europe-west3';
 
 /** Google ile giriş için web istemci kimliği (gizli değildir; google-services.json'da da var) */
 export const GOOGLE_WEB_CLIENT_ID = '673631212657-7okrjbriog6tdbm0ah62f8neffnc6bbb.apps.googleusercontent.com';
+
+/**
+ * App Check: sunucuya gelen isteklerin gerçek uygulamadan geldiğini kanıtlar (Android: Play Integrity,
+ * iOS: App Attest). Şimdilik yalnızca ölçülüyor; sunucu zorunlu tutmuyor.
+ */
+let appCheckStarted = false;
+export function startAppCheck() {
+  if (appCheckStarted) return;
+  appCheckStarted = true;
+  try {
+    const provider = new ReactNativeFirebaseAppCheckProvider();
+    provider.configure({
+      android: { provider: __DEV__ ? 'debug' : 'playIntegrity' },
+      apple: { provider: __DEV__ ? 'debug' : 'appAttestWithDeviceCheckFallback' },
+    });
+    initializeAppCheck(getApp(), { provider, isTokenAutoRefreshEnabled: true });
+  } catch {
+    /* App Check başlamazsa uygulama yine çalışır */
+  }
+}
 
 export const db = () => getFirestore(getApp(), DATABASE_ID);
 export const auth = () => getAuth(getApp());

@@ -21,7 +21,8 @@ export default function AdminHome() {
 }
 
 function Dashboard() {
-  const { colors } = useApp();
+  const { colors, account } = useApp();
+  const full = account?.role === 'admin';
   const [stats, setStats] = useState<admin.AdminStats | null>(null);
   const [ins, setIns] = useState<admin.Insights | null>(null);
   const [auto, setAuto] = useState<admin.NotifyInfo | null>(null);
@@ -35,7 +36,7 @@ function Dashboard() {
       setStats(await admin.stats());
       setError(null);
       admin.insights().then(setIns, () => {});
-      admin.getNotify().then(setAuto, () => {});
+      if (account?.role === 'admin') admin.getNotify().then(setAuto, () => {});
     } catch (e) {
       setError(errorText(e));
     }
@@ -120,8 +121,8 @@ function Dashboard() {
         <Button label={fetching ? 'Kaynaklar okunuyor…' : 'Tüm kaynakları şimdi güncelle'} icon="refresh" busy={fetching} onPress={fetchNow} />
       </View>
 
-      <SectionLabel>Bildirimler</SectionLabel>
-      <Card>
+      {full && <SectionLabel>Bildirimler</SectionLabel>}
+      {full && <Card>
         <ListRow
           icon="flash-outline"
           label="Otomatik son dakika"
@@ -136,19 +137,20 @@ function Dashboard() {
           onPress={() => router.push('/yonetim/gecmis')}
           last
         />
-      </Card>
+      </Card>}
 
       <SectionLabel>Yönet</SectionLabel>
       <Card>
-        <ListRow icon="albums-outline" label="Kaynaklar" value={stats ? String(stats.sources_active) : undefined} onPress={() => router.push('/yonetim/kaynaklar')} />
+        {full && <ListRow icon="albums-outline" label="Kaynaklar" value={stats ? String(stats.sources_active) : undefined} onPress={() => router.push('/yonetim/kaynaklar')} />}
         <ListRow
           icon="newspaper-outline"
           label="Haberler"
           value={stats ? `${stats.pinned ? '1 manşet · ' : ''}${stats.hidden} gizli` : undefined}
           onPress={() => router.push('/yonetim/haberler')}
         />
-        <ListRow icon="people-outline" label="Üyeler" value={stats ? String(stats.users) : undefined} onPress={() => router.push('/yonetim/uyeler')} />
-        <ListRow icon="shield-checkmark-outline" label="Yöneticiler" onPress={() => router.push('/yonetim/yoneticiler')} last />
+        {full && <ListRow icon="people-outline" label="Üyeler" value={stats ? String(stats.users) : undefined} onPress={() => router.push('/yonetim/uyeler')} />}
+        {full && <ListRow icon="list-outline" label="İşlem kaydı" onPress={() => router.push('/yonetim/hareketler')} />}
+        {full && <ListRow icon="shield-checkmark-outline" label="Yöneticiler" onPress={() => router.push('/yonetim/yoneticiler')} last />}
       </Card>
 
       {ins && (

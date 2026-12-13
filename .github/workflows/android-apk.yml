@@ -11,7 +11,9 @@ on:
       - '.github/scripts/rss-probe.py'
       - '.github/workflows/audit.yml'
       - '.github/workflows/maintenance.yml'
+      - '.github/workflows/infra.yml'
       - 'functions/**'
+      - 'tests/**'
       - 'hosting/**'
       - 'firestore.*'
   workflow_dispatch:

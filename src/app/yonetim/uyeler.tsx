@@ -14,7 +14,7 @@ import { useApp } from '../../lib/store';
 
 export default function Members() {
   return (
-    <AdminGate title="Üyeler">
+    <AdminGate need="admin" title="Üyeler">
       <List />
     </AdminGate>
   );

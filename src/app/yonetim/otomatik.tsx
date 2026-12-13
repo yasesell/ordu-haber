@@ -14,7 +14,7 @@ import { useApp } from '../../lib/store';
 
 export default function AutoNotify() {
   return (
-    <AdminGate title="Otomatik bildirim">
+    <AdminGate need="admin" title="Otomatik bildirim">
       <Settings />
     </AdminGate>
   );

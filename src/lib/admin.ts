@@ -46,7 +46,8 @@ export type AdminStats = {
   last_fetch: string | null;
 };
 
-export type AdminUser = { user_id: string | null; email: string; name: string | null; pending: boolean; created_at: string | null };
+export type Role = 'admin' | 'editor';
+export type AdminUser = { user_id: string | null; email: string; name: string | null; role: Role; pending: boolean; created_at: string | null };
 
 export type AdminArticle = Article & { is_hidden: boolean; pinned_at: string | null };
 
@@ -80,17 +81,11 @@ export async function saveSource(
   s: Pick<AdminSource, 'id' | 'name' | 'site_url' | 'feed_url' | 'color' | 'sort' | 'is_active'>,
   isNew: boolean,
 ) {
-  const fields = { name: s.name, siteUrl: s.site_url, feedUrl: s.feed_url, color: s.color, sort: s.sort, active: s.is_active };
-  const ref = doc(db(), 'sources', s.id);
-  if (isNew) {
-    await setDoc(ref, { ...fields, articleCount: 0, todayCount: 0, latestAt: null, lastFetchedAt: null, lastOkAt: null, lastError: null, createdAt: serverTimestamp() });
-  } else {
-    await updateDoc(ref, fields);
-  }
+  await call('adminSaveSource', { id: s.id, name: s.name, siteUrl: s.site_url, feedUrl: s.feed_url, color: s.color, sort: s.sort, active: s.is_active, isNew });
 }
 
-export const setSourceActive = (id: string, active: boolean) => updateDoc(doc(db(), 'sources', id), { active });
-export const deleteSource = (id: string) => deleteDoc(doc(db(), 'sources', id));
+export const setSourceActive = (id: string, active: boolean) => call('adminSetSourceActive', { id, active });
+export const deleteSource = (id: string) => call('adminDeleteSource', { id });
 
 export type FetchResult = { id: string; ok: boolean; count?: number; withImage?: number; error?: string };
 
@@ -130,7 +125,8 @@ export const setPinned = (id: string, pinned: boolean, notify = false) => call('
 export const sendNotification = (title: string, body: string, articleId?: string) => call('adminNotify', { title, body, articleId });
 
 export const users = () => call<AdminUser[]>('adminListAdmins');
-export const addAdmin = (email: string) => call<'added' | 'pending'>('adminAddAdmin', { email });
+export const addAdmin = (email: string, role: Role = 'admin') => call<'added' | 'pending'>('adminAddAdmin', { email, role });
+export const setRole = (u: AdminUser, role: Role) => call('adminSetRole', u.pending ? { email: u.email, role } : { userId: u.user_id, role });
 export const removeAdmin = (u: AdminUser) => call('adminRemoveAdmin', u.pending ? { email: u.email } : { userId: u.user_id });
 
 // ---------------------------------------------------------------- otomatik bildirim
@@ -190,3 +186,6 @@ export type Insights = {
   notifications_auto_week: number;
 };
 export const insights = () => call<Insights>('adminInsights');
+
+export type AuditEntry = { id: string; email: string | null; action: string; target: string | null; detail: Record<string, unknown>; at: string | null };
+export const auditLog = () => call<AuditEntry[]>('adminAuditLog');
