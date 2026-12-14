@@ -102,6 +102,16 @@ jobs:
           cp android/app/build/outputs/bundle/release/app-release.aab "dist/ordu-haber-${{ github.run_number }}.aab"
           rm -f "$RUNNER_TEMP/upload.jks"
 
+      - name: İmzayı doğrula (yükleme anahtarı olmalı)
+        # Hata ayıklama anahtarıyla imzalı dosya Google girişini bozar ve Play'e yüklenemez
+        run: |
+          WANT=004d87d71800cc2f7153cc0d12106e8d85462223
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          GOT=$("$AS" verify --print-certs "dist/ordu-haber-${{ github.run_number }}.apk" | grep -m1 'SHA-1 digest' | awk '{print $NF}')
+          AAB=$(keytool -printcert -jarfile "dist/ordu-haber-${{ github.run_number }}.aab" | grep -m1 'SHA1:' | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f')
+          echo "APK imzası: $GOT"; echo "AAB imzası: $AAB"
+          [ "$GOT" = "$WANT" ] && [ "$AAB" = "$WANT" ] || { echo "::error::Dosyalar yükleme anahtarıyla imzalanmamış"; exit 1; }
+
       - uses: actions/upload-artifact@v4
         with:
           name: ordu-haber-apk

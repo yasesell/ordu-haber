@@ -19,10 +19,13 @@ module.exports = function withReleaseSigning(config) {
     // signingConfigs { debug {...} } bloğunun hemen ardına release ekle
     src = src.replace(/(signingConfigs\s*\{\s*debug\s*\{[^}]*\})/, `$1${RELEASE_CONFIG}`);
     // release buildType: anahtar varsa onu, yoksa debug'ı kullan
+    // Expo şablonu "signingConfig signingConfigs.debug" ya da "signingConfig = signingConfigs.debug" yazabilir
+    const before = src;
     src = src.replace(
-      /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig signingConfigs\.debug/,
-      `$1signingConfig System.getenv('ORDU_KEYSTORE_PATH') ? signingConfigs.release : signingConfigs.debug`,
+      /(buildTypes\s*\{[\s\S]*?release\s*\{[\s\S]*?)signingConfig(\s*=\s*|\s+)signingConfigs\.debug/,
+      `$1signingConfig$2(System.getenv('ORDU_KEYSTORE_PATH') ? signingConfigs.release : signingConfigs.debug)`,
     );
+    if (src === before) throw new Error('withReleaseSigning: release imza satırı bulunamadı; build.gradle şablonu değişmiş olabilir');
     cfg.modResults.contents = src;
     return cfg;
   });
