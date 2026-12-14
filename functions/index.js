@@ -1307,7 +1307,7 @@ export async function sendBulletin({ dryRun = false } = {}) {
     .get();
   const rows = snap.docs
     .filter((d) => d.get('publishedAt').toMillis() >= since.toMillis())
-    .map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), publishedAt: d.get('publishedAt').toMillis(), title: d.get('title'), imageUrl: d.get('imageUrl') ?? null }));
+    .map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), local: (d.get('ilceler') ?? []).length > 0, publishedAt: d.get('publishedAt').toMillis(), title: d.get('title'), imageUrl: d.get('imageUrl') ?? null }));
   const items = pickBulletin(rows, 5);
   if (items.length < 3) return { skipped: 'az haber', count: items.length };
   const weather = morning ? await ourWeather() : null;

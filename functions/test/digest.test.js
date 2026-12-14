@@ -29,3 +29,8 @@ test('reklam bağlantısı güvenli', () => {
   assert.equal(safeAdUrl('tel:+90 452 123 45 67'), 'tel:+904521234567');
   assert.equal(safeAdUrl('https://wa.me/905551112233'), 'https://wa.me/905551112233');
 });
+
+test('bülten: ilçe adı geçen haberler öne', () => {
+  const list = [a('1', 'x', 10, { local: false }), a('2', 'y', 9, { local: true }), a('3', 'z', 8, { local: true })];
+  assert.deepEqual(pickBulletin(list, 2).map((r) => r.id), ['2', '3']);
+});

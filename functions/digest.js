@@ -2,7 +2,7 @@
 
 /**
  * Bülten haberleri: önce manşet, sonra son dakika bildirimi gitmiş olanlar, sonra kaynaklar arasında sırayla
- * en yeniler (aynı kaynaktan art arda gelmesin). Her haberde { id, sourceId, pinned?, notified?, publishedAt(ms) }.
+ * en yeniler (aynı kaynaktan art arda gelmesin); ilçe adı geçmeyenler sona. Her haberde { id, sourceId, pinned?, notified?, local?, publishedAt(ms) }.
  */
 export function pickBulletin(articles, n = 5) {
   const sorted = [...articles].sort((a, b) => b.publishedAt - a.publishedAt);
@@ -10,8 +10,10 @@ export function pickBulletin(articles, n = 5) {
   const take = (a) => out.length < n && !out.includes(a) && out.push(a);
   sorted.filter((a) => a.pinned).forEach(take);
   sorted.filter((a) => a.notified).forEach(take);
+  // İlçe adı geçen (gerçekten yerel) haberler, ulusal gündem haberlerinden önce
+  const ranked = [...sorted.filter((a) => a.local !== false), ...sorted.filter((a) => a.local === false)];
   const bySource = new Map();
-  for (const a of sorted) {
+  for (const a of ranked) {
     if (out.includes(a)) continue;
     if (!bySource.has(a.sourceId)) bySource.set(a.sourceId, []);
     bySource.get(a.sourceId).push(a);

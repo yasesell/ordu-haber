@@ -99,7 +99,7 @@ if (task === 'recategorize') {
   console.log('Reklam:', JSON.stringify((await db.collection('services').doc('reklam').get()).data()?.ads ?? null));
   const snap = await db.collection('articles').where('visible', '==', true).where('yerel', '==', true).orderBy('publishedAt', 'desc').limit(120).get();
   const since = Date.now() - 14 * 3_600_000;
-  const rows = snap.docs.map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), publishedAt: d.get('publishedAt').toMillis(), title: d.get('title') })).filter((r) => r.publishedAt >= since);
+  const rows = snap.docs.map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), local: (d.get('ilceler') ?? []).length > 0, publishedAt: d.get('publishedAt').toMillis(), title: d.get('title') })).filter((r) => r.publishedAt >= since);
   console.log('Bülten önizleme:', pickBulletin(rows, 5).map((r) => `[${r.sourceId}] ${r.title}`));
   const kw = await db.collection('articles').where('visible', '==', true).where('kw', 'array-contains', 'beled').orderBy('publishedAt', 'desc').limit(5).get();
   console.log('Arama "belediye":', kw.docs.map((d) => d.get('title')));
