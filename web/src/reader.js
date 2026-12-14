@@ -58,7 +58,7 @@ function render() {
     .map((a) => {
       const s = state.sources[a.sourceId];
       return `<a class="item" href="/h/${esc(a.id)}">
-        <div class="txt"><div class="meta"><span class="dot" style="background:${esc(s?.color ?? '#888')}"></span>${esc(s?.name ?? a.sourceId)} · ${timeAgo(a.publishedAt)}${a.category && a.category !== 'Gündem' ? ` · <b>${esc(a.category)}</b>` : ''}</div>
+        <div class="txt"><div class="meta"><img class="logo-s" src="/logos/${esc(a.sourceId)}.png" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'dot',style:'background:${esc(s?.color ?? '#888')}'}))">${esc(s?.name ?? a.sourceId)} · ${timeAgo(a.publishedAt)}${a.category && a.category !== 'Gündem' ? ` · <b>${esc(a.category)}</b>` : ''}</div>
         <h3>${esc(a.title)}</h3>${a.summary ? `<p>${esc(a.summary)}</p>` : ''}</div>
         ${a.imageUrl ? `<img loading="lazy" src="${esc(a.imageUrl)}" alt="" onerror="this.remove()">` : ''}</a>`;
     })

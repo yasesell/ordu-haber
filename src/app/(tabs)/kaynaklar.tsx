@@ -8,6 +8,7 @@ import { Text } from '../../components/Text';
 import { useSources } from '../../lib/hooks';
 import { initials, timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
+import { SourceLogo } from '../../components/SourceLogo';
 
 export default function SourcesScreen() {
   const { colors, hidden, toggleSource } = useApp();
@@ -48,8 +49,8 @@ export default function SourcesScreen() {
             style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surface2 : colors.surface }]}
             accessibilityLabel={s.name}
           >
-            <View style={[styles.avatar, { backgroundColor: s.color, opacity: on ? 1 : 0.4 }]}>
-              <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(s.name)}</Text>
+            <View style={{ opacity: on ? 1 : 0.4 }}>
+              <SourceLogo source={s} size={52} />
             </View>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ color: on ? colors.text : colors.muted, fontSize: 16.5, fontWeight: '800' }}>{s.name}</Text>

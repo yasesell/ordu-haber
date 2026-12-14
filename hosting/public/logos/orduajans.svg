@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#EF6C00"/><stop offset="1" stop-color="#A84400"/></linearGradient>
+<clipPath id="c"><circle cx="128" cy="128" r="128"/></clipPath></defs>
+<g clip-path="url(#c)"><circle cx="128" cy="128" r="128" fill="url(#g)"/><g fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="10" stroke-linecap="round"><path d="M186 70a80 80 0 0 1 0 116"/><path d="M206 50a108 108 0 0 1 0 156"/></g><text x="112" y="160" text-anchor="middle" font-family="B" font-size="88" letter-spacing="-4" fill="#fff" fill-opacity="1">OA</text></g></svg>

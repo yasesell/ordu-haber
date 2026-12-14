@@ -13,6 +13,7 @@ import { groupSimilar } from '../../lib/similar';
 import { TodayStrip } from '../../components/TodayStrip';
 import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
 import { useApp } from '../../lib/store';
+import { SourceLogo } from '../../components/SourceLogo';
 
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
@@ -66,9 +67,7 @@ export default function FeedScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sourceStrip}>
           {visibleSources.map((s) => (
             <Pressable key={s.id} onPress={() => router.push({ pathname: '/kaynak/[id]', params: { id: s.id } })} style={styles.sourceItem} accessibilityLabel={s.name}>
-              <View style={[styles.sourceCircle, { backgroundColor: s.color, borderColor: colors.bg }]}>
-                <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{initials(s.name)}</Text>
-              </View>
+              <SourceLogo source={s} size={54} border={colors.bg} />
               <Text numberOfLines={1} style={{ color: colors.textSoft, fontSize: 11.5, fontWeight: '600', maxWidth: 72, textAlign: 'center' }}>
                 {s.name}
               </Text>

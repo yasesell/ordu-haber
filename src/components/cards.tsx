@@ -9,6 +9,7 @@ import { similarTo } from '../lib/similar';
 import { useApp } from '../lib/store';
 import { categoryColors } from '../lib/theme';
 import { Text } from './Text';
+import { SourceLogo } from './SourceLogo';
 
 export type SourceMap = Record<string, Source>;
 
@@ -21,9 +22,7 @@ export function SourceBadge({ source, size = 'sm', light }: { source?: Source; s
   const d = size === 'md' ? 22 : 16;
   return (
     <View style={styles.badgeRow}>
-      <View style={[styles.badgeDot, { width: d, height: d, borderRadius: d / 3, backgroundColor: source.color }]}>
-        <Text style={{ color: '#fff', fontSize: d * 0.55, fontWeight: '800' }}>{initials(source.name)}</Text>
-      </View>
+      <SourceLogo source={source} size={d} />
       <Text numberOfLines={1} style={{ color: light ? 'rgba(255,255,255,0.92)' : colors.textSoft, fontSize: size === 'md' ? 14 : 12.5, fontWeight: '700' }}>
         {source.name}
       </Text>

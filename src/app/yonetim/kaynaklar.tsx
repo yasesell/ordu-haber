@@ -9,6 +9,7 @@ import * as admin from '../../lib/admin';
 import { initials, timeAgo } from '../../lib/news';
 import { useApp } from '../../lib/store';
 import { errorText } from '../../lib/firebase';
+import { SourceLogo } from '../../components/SourceLogo';
 
 export default function AdminSources() {
   return (
@@ -104,8 +105,8 @@ function SourcesList() {
             style={({ pressed }) => [styles.card, { backgroundColor: pressed ? colors.surface2 : colors.surface }]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <View style={[styles.avatar, { backgroundColor: s.color, opacity: s.is_active ? 1 : 0.4 }]}>
-                <Text style={{ color: '#fff', fontSize: 18, fontWeight: '800' }}>{initials(s.name)}</Text>
+              <View style={{ opacity: s.is_active ? 1 : 0.4 }}>
+                <SourceLogo source={s} size={46} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: s.is_active ? colors.text : colors.muted, fontSize: 16, fontWeight: '800' }}>{s.name}</Text>
