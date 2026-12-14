@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
 import { Button } from '../components/ui';
@@ -9,7 +10,11 @@ import { errorText } from '../lib/firebase';
 import { useApp } from '../lib/store';
 
 export default function LoginScreen() {
-  const { colors, account, signInWithGoogle } = useApp();
+  const { colors, account, signInWithGoogle, signInWithApple, isDark: dark } = useApp();
+  const [appleOk, setAppleOk] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === 'ios') AppleAuthentication.isAvailableAsync().then(setAppleOk).catch(() => undefined);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -21,11 +26,11 @@ export default function LoginScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.id]);
 
-  const signIn = async () => {
+  const signIn = async (how: 'google' | 'apple' = 'google') => {
     setBusy(true);
     setError('');
     try {
-      await signInWithGoogle();
+      await (how === 'apple' ? signInWithApple() : signInWithGoogle());
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -42,11 +47,11 @@ export default function LoginScreen() {
         </View>
         <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800', letterSpacing: -0.4 }}>Ordu Haber'e giriş</Text>
         <Text style={{ color: colors.textSoft, fontSize: 15.5, lineHeight: 22, marginTop: 8, marginBottom: 28 }}>
-          Google hesabınla tek dokunuşta gir. Kaydettiğin haberler hesabına yazılır, telefon değişse de kaybolmaz.
+          {`${appleOk ? 'Apple veya Google' : 'Google'} hesabınla tek dokunuşta gir. Kaydettiğin haberler hesabına yazılır, telefon değişse de kaybolmaz.`}
         </Text>
         {[
           ['bookmark-outline', 'Kaydedilenler tüm cihazlarında'],
-          ['shield-checkmark-outline', 'Şifre yok, Google hesabınla güvenli giriş'],
+          ['shield-checkmark-outline', appleOk ? 'Şifre yok, güvenli giriş' : 'Şifre yok, Google hesabınla güvenli giriş'],
           ['trash-outline', 'Hesabını istediğin an Ayarlar\'dan silebilirsin'],
         ].map(([icon, text]) => (
           <View key={text} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 }}>
@@ -54,10 +59,19 @@ export default function LoginScreen() {
             <Text style={{ color: colors.text, fontSize: 15, flex: 1 }}>{text}</Text>
           </View>
         ))}
-        <Button label="Google ile giriş yap" icon="logo-google" busy={busy} onPress={signIn} style={{ marginTop: 18 }} />
+        {appleOk && (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+            buttonStyle={dark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+            cornerRadius={14}
+            style={{ height: 52, marginTop: 18, opacity: busy ? 0.6 : 1 }}
+            onPress={() => !busy && signIn('apple')}
+          />
+        )}
+        <Button label="Google ile giriş yap" icon="logo-google" busy={busy} onPress={() => signIn('google')} style={{ marginTop: appleOk ? 12 : 18 }} />
         {!!error && <Text style={{ color: '#E53935', marginTop: 16, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
         <Text style={{ color: colors.muted, fontSize: 12.5, lineHeight: 18, marginTop: 24, textAlign: 'center' }}>
-          Giriş yaparak Google hesabının adı ve e-posta adresinin Ordu Haber hesabı için kullanılmasını kabul edersin. Ayrıntılar gizlilik politikasında.
+          Giriş yaparak hesabının adı ve e-posta adresinin Ordu Haber hesabı için kullanılmasını kabul edersin. Ayrıntılar gizlilik politikasında.
         </Text>
       </ScrollView>
     </View>

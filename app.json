@@ -26,7 +26,8 @@
       "googleServicesFile": "./GoogleService-Info.plist",
       "entitlements": {
         "aps-environment": "production"
-      }
+      },
+      "usesAppleSignIn": true
     },
     "android": {
       "package": "com.orduhaber.app",
@@ -131,7 +132,8 @@
           "microphonePermission": false
         }
       ],
-      "expo-iap"
+      "expo-iap",
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": false

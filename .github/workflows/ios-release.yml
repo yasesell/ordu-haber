@@ -1,0 +1,116 @@
+name: iOS App Store yüklemesi
+
+# iOS sürümünü derler, Apple'ın bulut imzasıyla imzalar ve App Store Connect'e (TestFlight) yükler.
+# İnceleme için gönderme App Store Connect'te elle yapılır; bu iş akışı yalnızca yapıyı yükler.
+#
+# Gerekenler (bir kez):
+#   - Apple Developer Program üyeliği ve App Store Connect'te "com.orduhaber.app" paket kimliğiyle açılmış uygulama kaydı
+#   - App Store Connect > Kullanıcılar ve Erişim > Entegrasyonlar > App Store Connect API'de "Admin" rolünde bir anahtar
+#   - GitHub > Settings > Secrets and variables > Actions:
+#       ASC_KEY_ID       anahtarın kimliği (10 karakter)
+#       ASC_ISSUER_ID    sayfanın üstündeki Issuer ID
+#       ASC_KEY_P8       indirilen AuthKey_XXXX.p8 dosyasının tüm içeriği
+#       APPLE_TEAM_ID    developer.apple.com > Membership'teki Team ID (10 karakter)
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Gizli değerleri denetle
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          miss=""
+          [ -n "$ASC_KEY_ID" ] || miss="$miss ASC_KEY_ID"
+          [ -n "$ASC_ISSUER_ID" ] || miss="$miss ASC_ISSUER_ID"
+          [ -n "$TEAM_ID" ] || miss="$miss APPLE_TEAM_ID"
+          [ -n "$P8" ] || miss="$miss ASC_KEY_P8"
+          if [ -n "$miss" ]; then echo "::error::Eksik GitHub sırları:$miss"; exit 1; fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$P8" > ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+
+      - name: Yapı numarası
+        run: |
+          BUILD=$((200 + ${{ github.run_number }}))
+          jq --arg b "$BUILD" '.expo.ios.buildNumber=$b' app.json > app.tmp && mv app.tmp app.json
+          echo "BUILD=$BUILD" >> $GITHUB_ENV
+          echo "Sürüm $(jq -r .expo.version app.json), yapı $BUILD"
+
+      - name: iOS projesini oluştur
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: CocoaPods bağımlılıkları
+        run: |
+          cd ios
+          pod repo update --silent || true
+          pod install --repo-update
+
+      - name: Arşivle (bulut imzası)
+        run: |
+          cd ios
+          WS=$(ls -d *.xcworkspace | head -1); SCHEME=${WS%.xcworkspace}
+          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          set -o pipefail
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/OrduHaber.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            archive | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*sign|ARCHIVE" || true
+          test -d "$RUNNER_TEMP/OrduHaber.xcarchive" || { tail -80 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: App Store Connect'e yükle
+        run: |
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/OrduHaber.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            | tee "$RUNNER_TEMP/export.log" | tail -40
+          echo "SONUC Yapı $BUILD App Store Connect'e yüklendi; işlenince TestFlight'ta görünür."
+
+      - name: Günlükler
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-release-logs
+          path: |
+            ${{ runner.temp }}/*.log
+          if-no-files-found: ignore
+
+      - name: Anahtarı sil
+        if: always()
+        run: rm -rf ~/.appstoreconnect

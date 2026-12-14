@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Image } from 'expo-image';
 import * as WebBrowser from 'expo-web-browser';
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { ScreenHeader } from '../../components/ScreenHeader';
 import { Text } from '../../components/Text';
 import { Button, ListRow } from '../../components/ui';
@@ -117,8 +117,11 @@ export default function SettingsScreen() {
 
       <Label>Katkı</Label>
       <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
-        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} />
-        <ListRow icon="sparkles-outline" label="Reklamsız Ordu Haber" value={premium.active ? 'Etkin' : undefined} onPress={() => router.push('/reklamsiz')} last />
+        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} last={Platform.OS === 'ios'} />
+        {/* Abonelik şimdilik yalnızca Google Play'de; iOS'ta reklam da yok */}
+        {Platform.OS !== 'ios' && (
+          <ListRow icon="sparkles-outline" label="Reklamsız Ordu Haber" value={premium.active ? 'Etkin' : undefined} onPress={() => router.push('/reklamsiz')} last />
+        )}
       </View>
 
       {account?.isAdmin && (

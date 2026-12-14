@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAnalytics, resetAnalyticsData, setAnalyticsCollectionEnabled } from '@react-native-firebase/analytics';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
+import { AppleAuthProvider, GoogleAuthProvider, onAuthStateChanged, updateProfile, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
 import { getCrashlytics, setCrashlyticsCollectionEnabled, setUserId } from '@react-native-firebase/crashlytics';
 import {
   collection,
@@ -16,6 +16,8 @@ import {
 } from '@react-native-firebase/firestore';
 import { getMessaging, requestPermission, subscribeToTopic, unsubscribeFromTopic, AuthorizationStatus } from '@react-native-firebase/messaging';
 import { GoogleSignin, isCancelledResponse } from '@react-native-google-signin/google-signin';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Crypto from 'expo-crypto';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { PermissionsAndroid, Platform, useColorScheme } from 'react-native';
 import { auth, call, db, GOOGLE_WEB_CLIENT_ID } from './firebase';
@@ -105,6 +107,8 @@ type Ctx = Persisted & {
   clearRead: () => void;
   toggleSource: (id: string) => void;
   signInWithGoogle: () => Promise<boolean>;
+  /** Yalnızca iOS: Apple ile giriş */
+  signInWithApple: () => Promise<boolean>;
   signOut: () => Promise<void>;
   deleteAccount: () => Promise<void>;
   refreshAccount: () => Promise<void>;
@@ -305,6 +309,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const idToken = res.data?.idToken;
         if (!idToken) throw new Error('Google girişi tamamlanamadı');
         await signInWithCredential(auth(), GoogleAuthProvider.credential(idToken));
+        return true;
+      },
+      signInWithApple: async () => {
+        // Firebase'e ham nonce, Apple'a SHA-256 özeti gider (yeniden oynatma saldırısına karşı)
+        const rawNonce = Crypto.randomUUID() + Crypto.randomUUID();
+        const hashed = await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, rawNonce);
+        let cred: AppleAuthentication.AppleAuthenticationCredential;
+        try {
+          cred = await AppleAuthentication.signInAsync({
+            requestedScopes: [
+              AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+              AppleAuthentication.AppleAuthenticationScope.EMAIL,
+            ],
+            nonce: hashed,
+          });
+        } catch (e) {
+          if ((e as { code?: string })?.code === 'ERR_REQUEST_CANCELED') return false;
+          throw e;
+        }
+        if (!cred.identityToken) throw new Error('Apple girişi tamamlanamadı');
+        const r = await signInWithCredential(auth(), AppleAuthProvider.credential(cred.identityToken, rawNonce));
+        // Apple adı yalnızca ilk girişte verir; profilde ad yoksa yaz
+        const name = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(' ');
+        if (name && !r.user.displayName) await updateProfile(r.user, { displayName: name }).catch(() => undefined);
         return true;
       },
       signOut: async () => {

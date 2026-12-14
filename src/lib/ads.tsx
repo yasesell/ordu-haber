@@ -1,7 +1,7 @@
 // AdMob reklamları: izin (UMP), banner'lar ve seyrek geçiş reklamı.
 // Geliştirme derlemesinde Google'ın test reklamları gösterilir; gerçek kimlikler yalnızca sürüm derlemesinde.
 import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import mobileAds, {
   AdsConsent,
   AdEventType,
@@ -21,6 +21,9 @@ const ID = __DEV__
   ? { feed: TestIds.BANNER, article: TestIds.BANNER, anchor: TestIds.ADAPTIVE_BANNER, interstitial: TestIds.INTERSTITIAL }
   : REAL;
 
+/** iOS reklam birimleri hazır olunca true yapılıp REAL kimlikleri iOS'a göre ayrılmalı */
+const IOS_ADS = false;
+
 /** Akışta kaç haberde bir reklam gösterilir */
 export const FEED_AD_EVERY = 7;
 /** Geçiş reklamı: en az bu kadar haber açıldıktan ve bu kadar süre geçtikten sonra */
@@ -38,6 +41,8 @@ const isAdFree = () => adFree;
 
 /** Uygulama açılışında bir kez: izin formu (gerekliyse), ardından SDK başlatma. */
 export async function initAds() {
+  // iOS için AdMob'da ayrı uygulama ve reklam birimleri açılana kadar iOS'ta reklam gösterilmez
+  if (Platform.OS === 'ios' && !IOS_ADS) return;
   try {
     await AdsConsent.gatherConsent();
   } catch {

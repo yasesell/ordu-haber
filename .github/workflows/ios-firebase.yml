@@ -38,6 +38,17 @@ jobs:
           fi
           curl -sf "${H[@]}" "$B/iosApps/$APP/config" | jq -r .configFileContents | base64 -d > GoogleService-Info.plist
           grep -A1 -E "BUNDLE_ID|REVERSED_CLIENT_ID|GOOGLE_APP_ID" GoogleService-Info.plist
+      - name: Apple ile girişi aç
+        run: |
+          T=$(gcloud auth print-access-token)
+          H=(-H "Authorization: Bearer $T" -H "X-Goog-User-Project: $PROJECT" -H "Content-Type: application/json")
+          U=https://identitytoolkit.googleapis.com/admin/v2/projects/$PROJECT/defaultSupportedIdpConfigs
+          # iOS'ta yerel Apple girişi için istemci kimliği uygulamanın paket kimliğidir
+          if curl -sf "${H[@]}" "$U/apple.com" >/dev/null; then
+            curl -sf "${H[@]}" -X PATCH "$U/apple.com?updateMask=enabled,clientId" -d "{\"enabled\":true,\"clientId\":\"$BUNDLE\"}" | jq -c '{name,enabled,clientId}'
+          else
+            curl -sf "${H[@]}" -X POST "$U?idpId=apple.com" -d "{\"enabled\":true,\"clientId\":\"$BUNDLE\"}" | jq -c '{name,enabled,clientId}'
+          fi
       - name: Depoya ekle
         run: |
           git config user.name "github-actions"
