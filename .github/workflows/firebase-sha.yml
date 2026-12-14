@@ -37,3 +37,13 @@ jobs:
               -d "{\"shaHash\":\"$h\",\"certType\":\"$t\"}" "$B/androidApps/$APP/sha"; echo
           done
           curl -sf -H "Authorization: Bearer $T" "$B/androidApps/$APP/sha" | jq -r '.certificates[]|"\(.certType) \(.shaHash)"'
+          echo "---- Güncel yapılandırmadaki OAuth istemcileri (1 = Android, 3 = web)"
+          curl -sf -H "Authorization: Bearer $T" "$B/androidApps/$APP/config" | jq -r .configFileContents | base64 -d \
+            | jq -r '.client[]|select(.client_info.android_client_info.package_name=="com.orduhaber.app")|.oauth_client[]|"\(.client_type) \(.client_id) \(.android_info.certificate_hash // "-")"'
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Yükleme anahtarının parmak izi
+        run: |
+          PW=$(gcloud secrets versions access latest --secret=android-upload-password --project=orduhaber-99edd)
+          gcloud secrets versions access latest --secret=android-upload-keystore --project=orduhaber-99edd | base64 -d > "$RUNNER_TEMP/u.jks"
+          keytool -list -v -keystore "$RUNNER_TEMP/u.jks" -storepass "$PW" | grep -E "SHA1:|SHA256:"
+          rm -f "$RUNNER_TEMP/u.jks"
