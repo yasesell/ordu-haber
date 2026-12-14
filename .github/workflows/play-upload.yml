@@ -1,5 +1,5 @@
 name: Google Play'e yükle
-# Bir derlemenin AAB dosyasını Play Console'a (üretim kanalına, taslak olarak) yükler.
+# Bir derlemenin AAB dosyasını Play Console'a yükler (varsayılan: üretim kanalı, taslak).
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +9,12 @@ on:
       track:
         description: 'Kanal'
         default: production
+      status:
+        description: 'Sürüm durumu (draft ya da completed; dahili test için completed)'
+        default: draft
+      not_for_review:
+        description: 'Değişiklikleri incelemeye otomatik gönderme (true önerilir; süren incelemeyi sıfırlamaz)'
+        default: 'true'
       notes:
         description: 'Sürüm notu (tr-TR)'
         default: "Ordu'nun yerel haberleri tek akışta: manşet bildirimleri, kaydetme, arama ve yeni mor tasarım."
@@ -45,8 +51,8 @@ jobs:
           curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/octet-stream" \
             --data-binary @app.aab "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/$PKG/edits/$EDIT/bundles?uploadType=media" | tee bundle.json
           VC=$(jq -r .versionCode bundle.json); test "$VC" != null
-          jq -n --arg vc "$VC" --arg notes "${{ inputs.notes }}" --arg track "${{ inputs.track }}" \
-            '{track:$track, releases:[{name:("2.0.0 (" + $vc + ")"), versionCodes:[$vc], status:"draft", releaseNotes:[{language:"tr-TR", text:$notes}]}]}' > track.json
+          jq -n --arg vc "$VC" --arg notes "${{ inputs.notes }}" --arg track "${{ inputs.track }}" --arg status "${{ inputs.status }}" \
+            '{track:$track, releases:[{name:("2.0.0 (" + $vc + ")"), versionCodes:[$vc], status:$status, releaseNotes:[{language:"tr-TR", text:$notes}]}]}' > track.json
           curl -s -X PUT -H "Authorization: Bearer $T" -H "Content-Type: application/json" --data @track.json "$API/edits/$EDIT/tracks/${{ inputs.track }}" | tee track-out.json
-          curl -s -X POST -H "Authorization: Bearer $T" "$API/edits/$EDIT:commit" | tee commit.json
+          curl -s -X POST -H "Authorization: Bearer $T" "$API/edits/$EDIT:commit?changesNotSentForReview=${{ inputs.not_for_review }}" | tee commit.json
           jq -e .id commit.json >/dev/null
