@@ -1,0 +1,38 @@
+name: Play dahili uygulama paylaşımı
+# Bir derlemenin AAB dosyasını "Dahili uygulama paylaşımı"na yükler ve indirme bağlantısını yazar.
+# İnceleme gerektirmez, yayındaki sürümü ya da süren incelemeyi etkilemez. Lisans test kullanıcıları
+# bu bağlantıdan kurulan sürümde Play satın almalarını ücretsiz deneyebilir.
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: 'Derleme numarası (ör. 55)'
+        required: true
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PKG: com.orduhaber.app
+    steps:
+      - uses: google-github-actions/auth@v2
+        id: auth
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: AAB'yi indir
+        run: gh release download "build-${{ inputs.build }}" -R ${{ github.repository }} -p '*.aab' -O app.aab && ls -la app.aab
+      - name: Yükle
+        env:
+          T: ${{ steps.auth.outputs.access_token }}
+        run: |
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/octet-stream" --data-binary @app.aab \
+            "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/internalappsharing/$PKG/artifacts/bundle?uploadType=media" | tee out.json
+          URL=$(jq -r '.downloadUrl // empty' out.json)
+          test -n "$URL"
+          echo "SONUC $URL"
