@@ -6,6 +6,7 @@ import { classify, isNotice } from './category.js';
 import { locality } from './locality.js';
 import { mergeServices } from './services.js';
 import { keywords } from './search.js';
+import { pickBulletin } from './digest.js';
 
 initializeApp({ projectId: 'orduhaber-99edd' });
 const db = getFirestore('haber');
@@ -90,6 +91,18 @@ if (task === 'recategorize') {
   }
   await batch.commit();
   console.log(`${snap.size} haber; ${n} haberin arama anahtarı yazıldı`);
+} else if (task === 'check') {
+  // Yeni özelliklerin verisini gösterir (yazmaz)
+  const spor = (await db.collection('services').doc('spor').get()).data() ?? {};
+  console.log('Maçlar:', JSON.stringify(spor.matches ?? null, null, 1));
+  console.log('Spor durumu:', JSON.stringify((await db.collection('sportsState').doc('main').get()).data() ?? null));
+  console.log('Reklam:', JSON.stringify((await db.collection('services').doc('reklam').get()).data()?.ads ?? null));
+  const snap = await db.collection('articles').where('visible', '==', true).where('yerel', '==', true).orderBy('publishedAt', 'desc').limit(120).get();
+  const since = Date.now() - 14 * 3_600_000;
+  const rows = snap.docs.map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), publishedAt: d.get('publishedAt').toMillis(), title: d.get('title') })).filter((r) => r.publishedAt >= since);
+  console.log('Bülten önizleme:', pickBulletin(rows, 5).map((r) => `[${r.sourceId}] ${r.title}`));
+  const kw = await db.collection('articles').where('visible', '==', true).where('kw', 'array-contains', 'beled').orderBy('publishedAt', 'desc').limit(5).get();
+  console.log('Arama "belediye":', kw.docs.map((d) => d.get('title')));
 } else if (task === 'services') {
   // Son 7 günün haberlerinden "bugün" belgesini baştan kur
   const since = new Date(Date.now() - 7 * 86_400_000);

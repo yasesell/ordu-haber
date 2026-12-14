@@ -7,7 +7,7 @@ on:
         description: Çalıştırılacak iş
         required: true
         type: choice
-        options: [recategorize, locality, services, keywords]
+        options: [recategorize, locality, services, keywords, check]
 permissions:
   contents: read
   id-token: write
