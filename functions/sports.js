@@ -95,7 +95,7 @@ export function parseWeekMatches(html) {
 
 /** "Beyaz (16.hafta)" → 16 */
 export function parseWeekNo(html) {
-  const m = html.match(/maclarBaslik[^>]*>[^<(]*\((\d+)\.\s*hafta\)/i);
+  const m = html.match(/\((\d{1,2})\.\s*hafta\)/i);
   return m ? Number(m[1]) : null;
 }
 
