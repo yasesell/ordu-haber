@@ -13,15 +13,17 @@ import { useSources } from '../../lib/hooks';
 import { cached, fetchArticle, fetchArticles, fullDate, type Article } from '../../lib/news';
 import { similarTo } from '../../lib/similar';
 import * as admin from '../../lib/admin';
-import { ArticleAd, onArticleOpened } from '../../lib/ads';
+import { admobOn, ArticleAd, onArticleOpened } from '../../lib/ads';
+import { HouseAd } from '../../components/HouseAd';
 import { useApp } from '../../lib/store';
+import { track } from '../../lib/track';
 import { errorText } from '../../lib/firebase';
 import { categoryColors } from '../../lib/theme';
 
 export default function ArticleScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   const insets = useSafeAreaInsets();
-  const { colors, textScale, setTextScale, isBookmarked, toggleBookmark, markRead, account } = useApp();
+  const { colors, textScale, setTextScale, isBookmarked, toggleBookmark, markRead, account, noteInterest } = useApp();
   const { map } = useSources();
   const [a, setA] = useState<Article | null>(() => (id ? cached(id) ?? null : null));
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +39,16 @@ export default function ArticleScreen() {
     if (!a) fetchArticle(id).then(setA).catch((e) => setError(errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Ölçüm: haber yüklenince bir kez
+  const tracked = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (!a || tracked.current === a.id) return;
+    tracked.current = a.id;
+    track.articleOpen(a, from ?? 'uygulama');
+    noteInterest(a);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a?.id]);
 
   useEffect(() => {
     if (!a) return;
@@ -60,7 +72,7 @@ export default function ArticleScreen() {
 
   const source = map[a.source_id];
   const saved = isBookmarked(a.id);
-  const openSource = () => WebBrowser.openBrowserAsync(a.link, { toolbarColor: colors.bg, controlsColor: colors.accent }).catch(() => undefined);
+  const openSource = () => (track.sourceClick(a), WebBrowser.openBrowserAsync(a.link, { toolbarColor: colors.bg, controlsColor: colors.accent }).catch(() => undefined));
   const catColor = categoryColors[a.category ?? ''] ?? colors.accent;
 
   return (
@@ -135,7 +147,12 @@ export default function ArticleScreen() {
           </View>
         )}
 
-        <ArticleAd />
+        {/* Haberlerin yarısında yerel reklam (yoksa AdMob), yarısında AdMob */}
+        {(a.id.charCodeAt(0) + a.id.charCodeAt(1)) % 2 === 0 || !admobOn() ? (
+          <HouseAd where="haber" slot={a.id.charCodeAt(0) + a.id.charCodeAt(1)} fallback={admobOn() ? <ArticleAd /> : null} />
+        ) : (
+          <ArticleAd />
+        )}
 
         {more.length > 0 && (
           <View>
@@ -166,6 +183,7 @@ export default function ArticleScreen() {
               return;
             }
             setSpeaking(true);
+            track.listen(a);
             const text = `${a.title}. ${a.summary ?? ''}. Kaynak: ${source?.name ?? ''}.`;
             Speech.speak(text, { language: 'tr-TR', rate: 0.95, onDone: () => setSpeaking(false), onStopped: () => setSpeaking(false), onError: () => setSpeaking(false) });
           }}
@@ -176,11 +194,13 @@ export default function ArticleScreen() {
           active={saved}
           onPress={() => {
             Haptics.selectionAsync().catch(() => undefined);
+            track.bookmark(a, !saved);
             toggleBookmark(a);
           }}
         />
         <BarBtn icon="share-social-outline" label="Paylaş" onPress={() => {
             const url = `https://orduhaber-99edd.web.app/h/${a.id}`;
+            track.share(a);
             Share.share({ message: `${a.title}\n${url}`, url }).catch(() => undefined);
           }} />
         {account?.isAdmin && <BarBtn icon="shield-outline" label="Yönet" onPress={() => manage(a)} />}

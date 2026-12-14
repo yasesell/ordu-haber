@@ -10,6 +10,7 @@ import { Text } from '../../components/Text';
 import { Button, ListRow } from '../../components/ui';
 import { privacyOptionsRequired, showPrivacyOptions } from '../../lib/ads';
 import { NOTIFY_CATEGORIES, useApp, type ThemeMode } from '../../lib/store';
+import { track } from '../../lib/track';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { usePremium } from '../../lib/premium';
 import { errorText } from '../../lib/firebase';
@@ -20,6 +21,20 @@ const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphM
   { id: 'dark', label: 'Koyu', icon: 'moon-outline' },
 ];
 
+function ToggleRow({ icon, title, sub, value, onChange }: { icon: keyof typeof Ionicons.glyphMap; title: string; sub: string; value: boolean; onChange: (v: boolean) => void }) {
+  const { colors } = useApp();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <Ionicons name={icon} size={20} color={colors.accent} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{title}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 2 }}>{sub}</Text>
+      </View>
+      <Switch value={value} onValueChange={onChange} trackColor={{ true: colors.accent, false: colors.border }} thumbColor="#fff" accessibilityLabel={title} />
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const [adPrivacy, setAdPrivacy] = useState(false);
   useEffect(() => {
@@ -28,6 +43,7 @@ export default function SettingsScreen() {
   const {
     colors, theme, setTheme, textScale, setTextScale, read, clearRead, bookmarks, account, authReady, syncing, signOut, deleteAccount,
     notify, setNotify, analytics, setAnalytics, notifyMode, notifyIlceler, notifyMuted, setNotifyPrefs,
+    notifyBulletin, notifyMatch, personalize, setPersonalize,
   } = useApp();
   const premium = usePremium();
   const toggleNotifyIlce = (id: string) => {
@@ -191,8 +207,33 @@ export default function SettingsScreen() {
                 })}
               </View>
             </View>
+            <ToggleRow
+              icon="sunny-outline"
+              title="Sabah ve akşam bülteni"
+              sub="08:00 ve 19:00'da günün öne çıkan 5 haberi, hava ve fındık fiyatı"
+              value={notifyBulletin}
+              onChange={(v) => (setNotifyPrefs({ notifyBulletin: v }), track.setting('bulten', v))}
+            />
+            <ToggleRow
+              icon="football-outline"
+              title="Maç günü"
+              sub="Ordu takımlarının maç saati hatırlatması ve maç sonucu"
+              value={notifyMatch}
+              onChange={(v) => (setNotifyPrefs({ notifyMatch: v }), track.setting('mac', v))}
+            />
           </View>
         ) : null}
+      </Card>
+
+      <Label>Akış</Label>
+      <Card>
+        <ToggleRow
+          icon="sparkles-outline"
+          title="Senin için sıralama"
+          sub="Okuduğun konu ve ilçelere göre Tümü akışını hafifçe düzenler. İlgilerin yalnızca bu telefonda tutulur."
+          value={personalize}
+          onChange={(v) => (setPersonalize(v), track.setting('senin_icin', v))}
+        />
       </Card>
 
       <Label>Görünüm</Label>

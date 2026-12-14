@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, RowCard } from '../components/cards';
 import { Text, TextInput } from '../components/Text';
 import { useSources } from '../lib/hooks';
+import { track } from '../lib/track';
 import { searchArticles, type Article } from '../lib/news';
 import { useApp } from '../lib/store';
 import { errorText } from '../lib/firebase';
@@ -32,7 +33,12 @@ export default function SearchScreen() {
     setLoading(true);
     const t = setTimeout(() => {
       searchArticles(term)
-        .then((rows) => id === req.current && (setResults(rows), setError(null)))
+        .then((rows) => {
+          if (id !== req.current) return;
+          setResults(rows);
+          setError(null);
+          track.search(term, rows.length);
+        })
         .catch((e) => id === req.current && setError(errorText(e)))
         .finally(() => id === req.current && setLoading(false));
     }, 300);

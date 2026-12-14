@@ -7,17 +7,20 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, HeroCard, MiniCard, RowCard } from '../../components/cards';
 import { Text } from '../../components/Text';
 import { useFeed, useSources } from '../../lib/hooks';
+import { track } from '../../lib/track';
 import { FEED_TABS, initials, todayLabel } from '../../lib/news';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { groupSimilar } from '../../lib/similar';
 import { TodayStrip } from '../../components/TodayStrip';
-import { FEED_AD_EVERY, FeedAd } from '../../lib/ads';
+import { admobOn, FEED_AD_EVERY, FeedAd } from '../../lib/ads';
+import { HouseAd } from '../../components/HouseAd';
+import { rank } from '../../lib/foryou';
 import { useApp } from '../../lib/store';
 import { SourceLogo } from '../../components/SourceLogo';
 
 export default function FeedScreen() {
   const insets = useSafeAreaInsets();
-  const { colors, hidden, ready, ilce, setIlce } = useApp();
+  const { colors, hidden, ready, ilce, setIlce, personalize, interests, read } = useApp();
   const [category, setCategory] = useState('Tümü');
   const [picking, setPicking] = useState(false);
   const { sources, map, reload: reloadSources } = useSources();
@@ -27,7 +30,14 @@ export default function FeedScreen() {
 
   // İlk 6 haber: 1 manşet + 5'li yan şerit; geri kalanı liste
   // Aynı olayı anlatan haberler tek kartta (diğer kaynaklar haber sayfasında listelenir)
-  const items = useMemo(() => groupSimilar(feed.items), [feed.items]);
+  // "Senin için": yalnızca Tümü sekmesinde, cihazdaki okuma ilgilerine göre hafifçe yeniden sıralanır
+  const forYou = personalize && category === 'Tümü';
+  const items = useMemo(
+    () => groupSimilar(forYou ? rank(feed.items, interests, new Set(read)) : feed.items),
+    // İlgiler her okumada değişir; liste yalnızca yeni haber yüklenince yeniden sıralansın (kart zıplamasın)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [feed.items, forYou],
+  );
   const split = items.length >= 9;
   const hero = items[0];
   const rail = split ? items.slice(1, 6) : [];
@@ -84,7 +94,7 @@ export default function FeedScreen() {
           return (
             <Pressable
               key={c}
-              onPress={() => setCategory(c)}
+              onPress={() => (setCategory(c), track.filter('sekme', c))}
               style={[styles.chip, { backgroundColor: on ? colors.text : colors.surface, borderColor: on ? colors.text : colors.border }]}
               accessibilityState={{ selected: on }}
             >
@@ -126,6 +136,7 @@ export default function FeedScreen() {
                 key={d.id ?? 'tum'}
                 onPress={() => {
                   setIlce(d.id);
+                  track.filter('ilce', d.id ?? 'tum');
                   setPicking(false);
                 }}
                 style={[styles.districtChip, { backgroundColor: on ? colors.accent : colors.bg, borderColor: on ? colors.accent : colors.border }]}
@@ -150,7 +161,12 @@ export default function FeedScreen() {
       renderItem={({ item, index }) => (
         <>
           <RowCard a={item} source={map[item.source_id]} />
-          {(index + 1) % FEED_AD_EVERY === 0 && <FeedAd />}
+          {(index + 1) % FEED_AD_EVERY === 0 &&
+            ((index + 1) / FEED_AD_EVERY) % 2 === 1 ? (
+            <HouseAd where="akis" slot={(index + 1) / FEED_AD_EVERY} fallback={admobOn() ? <FeedAd /> : null} />
+          ) : (index + 1) % FEED_AD_EVERY === 0 ? (
+            admobOn() ? <FeedAd /> : <HouseAd where="akis" slot={(index + 1) / FEED_AD_EVERY} />
+          ) : null}
         </>
       )}
       ListHeaderComponent={header}

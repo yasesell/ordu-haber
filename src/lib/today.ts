@@ -133,12 +133,13 @@ export function weatherInfo(code: number): { icon: 'sunny-outline' | 'partly-sun
 
 export type StandingRow = { pos: number; team: string; o: number; g: number; b: number; m: number; a: number; y: number; av: number; p: number; ordu: boolean };
 export type League = { id: string; name: string; group: string; source: string; rows: StandingRow[] };
+export type Match = { id: string; date: string; time: string | null; home: string; away: string; score: [number, number] | null; league: string; week: number | null };
 
 /** Ordu takımlarının TFF puan durumları (sunucu 3 saatte bir tff.org'dan günceller) */
-export function fetchSports(): Promise<{ leagues: League[]; updatedAt: string | null }> {
-  return cached('spor', 15 * 60_000, async () => {
+export function fetchSports(): Promise<{ leagues: League[]; matches: Match[]; updatedAt: string | null }> {
+  return cached('spor', 10 * 60_000, async () => {
     const d = await getDoc(doc(db(), 'services', 'spor'));
-    const x = (d.data() ?? {}) as { leagues?: League[]; updatedAt?: { toDate?: () => Date } };
-    return { leagues: x.leagues ?? [], updatedAt: x.updatedAt?.toDate?.().toISOString() ?? null };
+    const x = (d.data() ?? {}) as { leagues?: League[]; matches?: Match[]; updatedAt?: { toDate?: () => Date } };
+    return { leagues: x.leagues ?? [], matches: x.matches ?? [], updatedAt: x.updatedAt?.toDate?.().toISOString() ?? null };
   });
 }

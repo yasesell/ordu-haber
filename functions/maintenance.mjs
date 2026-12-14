@@ -5,6 +5,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { classify, isNotice } from './category.js';
 import { locality } from './locality.js';
 import { mergeServices } from './services.js';
+import { keywords } from './search.js';
 
 initializeApp({ projectId: 'orduhaber-99edd' });
 const db = getFirestore('haber');
@@ -73,6 +74,22 @@ if (task === 'recategorize') {
   const ulusal = snap.docs.filter((d) => !locality({ title: d.get('title'), summary: d.get('summary') ?? '', labels: d.get('labels') ?? [], sourceDistrict: srcIlce[d.get('sourceId')] }).yerel);
   console.log('Ulusal sayılan örnekler:');
   for (const d of ulusal.slice(0, 15)) console.log(`  [${d.get('sourceId')}] ${d.get('title').slice(0, 90)}`);
+} else if (task === 'keywords') {
+  // Arama anahtarlarını (kw) tüm haberlere yazar
+  const snap = await db.collection('articles').get();
+  let batch = db.batch();
+  let n = 0;
+  for (const d of snap.docs) {
+    const kw = keywords(d.get('title') ?? '', d.get('summary') ?? '');
+    if (JSON.stringify(d.get('kw') ?? null) === JSON.stringify(kw)) continue;
+    batch.update(d.ref, { kw });
+    if (++n % 400 === 0) {
+      await batch.commit();
+      batch = db.batch();
+    }
+  }
+  await batch.commit();
+  console.log(`${snap.size} haber; ${n} haberin arama anahtarı yazıldı`);
 } else if (task === 'services') {
   // Son 7 günün haberlerinden "bugün" belgesini baştan kur
   const since = new Date(Date.now() - 7 * 86_400_000);

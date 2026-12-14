@@ -26,6 +26,9 @@ export type Article = {
   category: string | null;
   author: string | null;
   published_at: string;
+  /** Haberde geçen ilçeler (sunucu hesaplar) */
+  ilceler?: string[];
+  pinned?: boolean;
 };
 
 export type Source = {
@@ -66,6 +69,8 @@ export function toArticle(d: Snap): Article {
     category: x.category ?? null,
     author: x.author ?? null,
     published_at: iso(x.publishedAt) ?? new Date().toISOString(),
+    ilceler: Array.isArray(x.ilceler) ? x.ilceler : [],
+    pinned: !!x.pinned,
   };
 }
 
@@ -159,7 +164,6 @@ export async function fetchArticle(id: string): Promise<Article | null> {
 }
 
 /** Arama: Firestore metin araması yapmadığı için son haberlerin başlık ve özetinde telefonda arar */
-let searchPool: { at: number; rows: Article[] } | null = null;
 const fold = (s: string) =>
   s
     .toLocaleLowerCase('tr-TR')
@@ -167,16 +171,30 @@ const fold = (s: string) =>
     .replace(/[̀-ͯ]/g, '')
     .replace(/ı/g, 'i');
 
+// Arama: sunucu her habere "kw" (kelime önekleri, en fazla 5 harf) yazar; functions/search.js ile aynı kurallar
+const SEARCH_MIN = 3;
+const SEARCH_MAX = 5;
+const SEARCH_STOP = new Set(['ve', 'ile', 'bir', 'bu', 'da', 'de', 'icin', 'olan', 'gibi', 'daha', 'cok', 'en', 'mi', 'ne']);
+const searchWords = (t: string) =>
+  fold(t)
+    .replace(/[^a-z0-9 ]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= SEARCH_MIN && !SEARCH_STOP.has(w));
+
+/** 45 günlük arşivin tamamında arar: en uzun kelimenin önekiyle sorgular, kalan kelimeleri burada süzer. */
 export async function searchArticles(term: string): Promise<Article[]> {
-  if (!searchPool || Date.now() - searchPool.at > 5 * 60_000) {
-    const snap = await getDocs(query(collection(db(), 'articles'), where('visible', '==', true), orderBy('publishedAt', 'desc'), limit(400)));
-    searchPool = { at: Date.now(), rows: remember(snap.docs) };
-  }
-  const words = fold(term).split(/\s+/).filter(Boolean);
-  return searchPool.rows
+  const ws = searchWords(term);
+  if (!ws.length) return [];
+  const key = ws.reduce((a, b) => (b.length > a.length ? b : a)).slice(0, SEARCH_MAX);
+  const snap = await getDocs(
+    query(collection(db(), 'articles'), where('visible', '==', true), where('kw', 'array-contains', key), orderBy('publishedAt', 'desc'), limit(150)),
+  );
+  const rows = remember(snap.docs);
+  const stems = ws.map((w) => w.slice(0, SEARCH_MAX));
+  return rows
     .filter((a) => {
-      const hay = fold(`${a.title} ${a.summary ?? ''}`);
-      return words.every((w) => hay.includes(w));
+      const docWords = searchWords(`${a.title} ${a.summary ?? ''}`);
+      return stems.every((st) => docWords.some((w) => w.startsWith(st)));
     })
     .slice(0, 60);
 }
@@ -185,7 +203,6 @@ export async function searchArticles(term: string): Promise<Article[]> {
 export async function refreshFeeds(waitMs = 12000): Promise<void> {
   const req = call('refresh', {}, 90_000).catch(() => undefined);
   await Promise.race([req, new Promise((r) => setTimeout(r, waitMs))]);
-  searchPool = null;
 }
 
 const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];

@@ -23,6 +23,7 @@ import { PermissionsAndroid, Platform, useColorScheme } from 'react-native';
 import { auth, call, db, GOOGLE_WEB_CLIENT_ID } from './firebase';
 import type { Article } from './news';
 import { dark, light, type Colors } from './theme';
+import { EMPTY_INTERESTS, learn, type Interests } from './foryou';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -46,6 +47,14 @@ type Persisted = {
   topics: string[];
   /** İlk açılış tanıtımı gösterildi mi */
   welcomed: boolean;
+  /** Sabah 08:00 / akşam 19:00 bülten bildirimi */
+  notifyBulletin: boolean;
+  /** Ordu takımlarının maç günü ve sonuç bildirimi */
+  notifyMatch: boolean;
+  /** "Senin için" sıralaması */
+  personalize: boolean;
+  /** Cihazda tutulan okuma ilgileri (sunucuya gitmez) */
+  interests: Interests;
 };
 
 const KEY = 'ordu-haber:v1';
@@ -63,6 +72,10 @@ const DEFAULTS: Persisted = {
   notifyMuted: [],
   topics: [],
   welcomed: false,
+  notifyBulletin: true,
+  notifyMatch: false,
+  personalize: true,
+  interests: EMPTY_INTERESTS,
 };
 
 /** Bildirim kategorileri (sunucudaki functions/topics.js ile aynı adlandırma) */
@@ -84,7 +97,7 @@ function wantedTopics(s: Persisted): string[] {
   if (!s.notify) return [];
   const places = s.notifyMode === 'ilce' && s.notifyIlceler.length ? s.notifyIlceler.map((i) => `sd-ilce-${i}`) : ['sd-tum'];
   const cats = NOTIFY_CATEGORIES.filter((c) => !s.notifyMuted.includes(c)).map((c) => `sd-kat-${foldTopic(c)}`);
-  return ['genel', ...places, ...cats];
+  return ['genel', ...places, ...cats, ...(s.notifyBulletin ? ['bulten'] : []), ...(s.notifyMatch ? ['spor'] : [])];
 }
 const ADMIN_TOPIC = 'yonetim';
 
@@ -115,7 +128,10 @@ type Ctx = Persisted & {
   setNotify: (on: boolean) => Promise<boolean>;
   setAnalytics: (on: boolean) => void;
   setIlce: (ilce: string | null) => void;
-  setNotifyPrefs: (p: Partial<Pick<Persisted, 'notifyMode' | 'notifyIlceler' | 'notifyMuted'>>) => void;
+  setNotifyPrefs: (p: Partial<Pick<Persisted, 'notifyMode' | 'notifyIlceler' | 'notifyMuted' | 'notifyBulletin' | 'notifyMatch'>>) => void;
+  setPersonalize: (on: boolean) => void;
+  /** Okunan haberle ilgileri günceller (yalnızca cihazda) */
+  noteInterest: (a: Article) => void;
   finishWelcome: () => void;
 };
 
@@ -364,6 +380,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
       setNotifyPrefs: (p) => update((s) => ({ ...s, ...p, notifyIlceler: (p.notifyIlceler ?? s.notifyIlceler).slice(0, 3) })),
       finishWelcome: () => update((s) => ({ ...s, welcomed: true })),
+      setPersonalize: (on) => update((s) => ({ ...s, personalize: on, interests: on ? s.interests : EMPTY_INTERESTS })),
+      noteInterest: (a) => update((s) => (s.personalize ? { ...s, interests: learn(s.interests, a) } : s)),
       setAnalytics: (on) => update((s) => ({ ...s, analytics: on })),
       setIlce: (ilce) => update((s) => ({ ...s, ilce })),
     };

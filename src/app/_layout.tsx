@@ -16,6 +16,7 @@ import { Welcome } from '../components/Welcome';
 import { initAds } from '../lib/ads';
 import { startAppCheck } from '../lib/firebase';
 import { initPremium } from '../lib/premium';
+import { track } from '../lib/track';
 import { AppProvider, useApp } from '../lib/store';
 
 startAppCheck();
@@ -28,12 +29,20 @@ const openArticleFrom = (data?: Record<string, unknown>) => {
     router.push('/yonetim/kaynaklar');
     return;
   }
+  if (data?.type === 'bulten' && typeof data.bulletinId === 'string') {
+    router.push({ pathname: '/bulten/[id]', params: { id: data.bulletinId } });
+    return;
+  }
+  if (data?.type === 'spor') {
+    router.push('/spor');
+    return;
+  }
   if (data?.type === 'tip') {
     router.push('/yonetim/ihbarlar');
     return;
   }
   const id = typeof data?.articleId === 'string' ? data.articleId : undefined;
-  if (id) router.push({ pathname: '/haber/[id]', params: { id } });
+  if (id) router.push({ pathname: '/haber/[id]', params: { id, from: 'bildirim' } });
 };
 
 function Root() {
@@ -57,13 +66,13 @@ function Root() {
   useEffect(() => {
     const m = getMessaging();
     getInitialNotification(m)
-      .then((msg) => msg && setTimeout(() => openArticleFrom(msg.data), 400))
+      .then((msg) => msg && (track.notificationOpen(msg.data), setTimeout(() => openArticleFrom(msg.data), 400)))
       .catch(() => undefined);
-    const offOpen = onNotificationOpenedApp(m, (msg) => openArticleFrom(msg.data));
+    const offOpen = onNotificationOpenedApp(m, (msg) => (track.notificationOpen(msg.data), openArticleFrom(msg.data)));
     const offMsg = onMessage(m, async (msg) => {
       const title = msg.notification?.title ?? 'Ordu Haber';
       const body = msg.notification?.body ?? '';
-      Alert.alert(title, body, msg.data?.articleId ? [{ text: 'Kapat', style: 'cancel' }, { text: 'Haberi aç', onPress: () => openArticleFrom(msg.data) }] : undefined);
+      Alert.alert(title, body, msg.data?.articleId || msg.data?.type ? [{ text: 'Kapat', style: 'cancel' }, { text: 'Aç', onPress: () => (track.notificationOpen(msg.data), openArticleFrom(msg.data)) }] : undefined);
     });
     return () => {
       offOpen();
@@ -78,6 +87,7 @@ function Root() {
         <Stack.Screen name="haber/[id]" />
         <Stack.Screen name="kaynak/[id]" />
         <Stack.Screen name="ara" options={{ animation: 'fade' }} />
+        <Stack.Screen name="bulten/[id]" />
         <Stack.Screen name="giris" options={{ presentation: 'modal' }} />
       </Stack>
       <Welcome />

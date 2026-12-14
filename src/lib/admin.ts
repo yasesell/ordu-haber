@@ -207,3 +207,33 @@ export type Tip = {
 export const tips = (status: Tip['status']) => call<Tip[]>('adminTips', { status });
 export const reviewTip = (id: string, approve: boolean, edit: { title: string; body: string; category: string; ilce: string | null }) =>
   call<{ ok: boolean; articleId?: string }>('adminReviewTip', { id, approve, ...edit });
+
+// ---- Yerel reklamlar
+export type AdminHouseAd = {
+  id: string;
+  advertiser: string;
+  title: string;
+  text: string;
+  url: string;
+  imageUrl: string | null;
+  ilceler: string[];
+  placement: 'akis' | 'haber' | 'ikisi';
+  weight: number;
+  start: string | null;
+  end: string | null;
+  active: boolean;
+  live: boolean;
+  last30: { imps: number; clicks: number };
+};
+export const houseAds = async () => (await call<{ ads: AdminHouseAd[] }>('adminHouseAds')).ads;
+export const saveHouseAd = (ad: Partial<AdminHouseAd> & { image?: string | null }) => call<{ id: string; live: number }>('adminSaveHouseAd', ad, 90_000);
+export const deleteHouseAd = (id: string) => call('adminDeleteHouseAd', { id });
+
+// ---- Kaynak raporları
+export type SourceStat = { views: number; clicks: number; days: Record<string, { views: number; clicks: number }> };
+export const sourceStats = (days = 30) => call<{ since: string; stats: Record<string, SourceStat> }>('adminSourceStats', { days });
+export const sourceReportLink = async (sourceId: string) => (await call<{ url: string }>('adminSourceReportLink', { sourceId })).url;
+
+// ---- Bülten
+export type BulletinPreview = { id?: string; title?: string; body?: string; items?: string[]; skipped?: string; count?: number };
+export const bulletin = (send: boolean) => call<BulletinPreview>('adminBulletin', { send }, 90_000);

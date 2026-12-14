@@ -10,6 +10,7 @@ import { Text } from '../components/Text';
 import { Button, Field } from '../components/ui';
 import { DISTRICT_LIST } from '../lib/districts';
 import { call, errorText } from '../lib/firebase';
+import { track } from '../lib/track';
 import { useApp } from '../lib/store';
 
 /** Okur haber ihbarı: editörler inceler, uygun bulunursa "Okur haberi" olarak yayımlanır */
@@ -62,6 +63,7 @@ export default function TipScreen() {
     setBusy(true);
     try {
       await call('submitTip', { title, body, ilce, photo: photo?.base64 ?? null, consent }, 90_000);
+      track.tipSent(!!photo);
       Alert.alert('Teşekkürler', 'İhbarın editörlerimize ulaştı. Doğrulanıp uygun bulunursa "Okur haberi" olarak yayımlanır.', [{ text: 'Tamam', onPress: () => router.back() }]);
     } catch (e) {
       Alert.alert('Gönderilemedi', errorText(e));

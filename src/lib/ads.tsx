@@ -75,6 +75,20 @@ let adFree = false;
 export function setAdFree(v: boolean) {
   adFree = v;
   listeners.forEach((l) => l(ready && !adFree));
+  freeListeners.forEach((l) => l(adFree));
+}
+
+/** Abonelik durumunu dinler (yerel reklamlar için; AdMob'un hazır olmasından bağımsız) */
+const freeListeners = new Set<(v: boolean) => void>();
+export function useAdFree() {
+  const [v, setV] = useState(adFree);
+  useEffect(() => {
+    freeListeners.add(setV);
+    return () => {
+      freeListeners.delete(setV);
+    };
+  }, []);
+  return v;
 }
 
 function useAdsReady() {
@@ -100,6 +114,8 @@ function Banner({ unitId, size, style }: { unitId: string; size: BannerAdSize | 
 }
 
 /** Akış listesinde haberler arasına giren banner */
+/** AdMob iOS'ta henüz kapalı; yerel reklam iOS'ta da gösterilir */
+export const admobOn = () => !(Platform.OS === 'ios' && !IOS_ADS);
 export const FeedAd = () => <Banner unitId={ID.feed} size={BannerAdSize.MEDIUM_RECTANGLE} style={{ marginVertical: 12 }} />;
 /** Haber detayının altında */
 export const ArticleAd = () => <Banner unitId={ID.article} size={BannerAdSize.MEDIUM_RECTANGLE} style={{ marginVertical: 16 }} />;

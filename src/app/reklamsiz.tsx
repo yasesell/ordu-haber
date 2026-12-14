@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
 import { Button } from '../components/ui';
+import { track } from '../lib/track';
 import { MANAGE_URL, restore, subscribe, usePremium } from '../lib/premium';
 import { useApp } from '../lib/store';
 
@@ -15,6 +16,7 @@ const PERKS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
 ];
 
 export default function AdFreeScreen() {
+  React.useEffect(() => track.paywallView(), []);
   const { colors } = useApp();
   const p = usePremium();
   const until = p.active ? new Date(p.until) : null;
@@ -51,7 +53,7 @@ export default function AdFreeScreen() {
         {p.active ? (
           <Button label="Aboneliği yönet" icon="settings-outline" variant="secondary" onPress={() => WebBrowser.openBrowserAsync(MANAGE_URL).catch(() => undefined)} />
         ) : (
-          <Button label={p.price ? `Abone ol · ${p.price}/ay` : 'Abone ol'} icon="card-outline" busy={p.busy} disabled={!p.available} onPress={subscribe} />
+          <Button label={p.price ? `Abone ol · ${p.price}/ay` : 'Abone ol'} icon="card-outline" busy={p.busy} disabled={!p.available} onPress={() => (track.purchaseStart(), subscribe())} />
         )}
         <Button label="Satın alımları geri yükle" variant="ghost" onPress={() => restore(true)} />
         <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>

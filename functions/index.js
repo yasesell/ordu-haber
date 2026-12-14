@@ -23,7 +23,9 @@ import { inQuiet, istParts, matchRule } from './notify-rules.js';
 import { DISTRICTS, locality } from './locality.js';
 import { breakingCondition, GENERAL_TOPIC, LEGACY_TOPIC } from './topics.js';
 import { mergeServices } from './services.js';
-import { LEAGUES, parseGroups, parseStandings, prettyTeam } from './sports.js';
+import { LEAGUES, kickoffMs, parseGroups, parseStandings, parseWeekMatches, parseWeekNo, prettyTeam } from './sports.js';
+import { activeAds, pickBulletin, safeAdUrl } from './digest.js';
+import { keywords } from './search.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -179,6 +181,7 @@ function parseFeed(xml, sourceId, base, sourceDistrict = null) {
       category: classify({ labels, title, summary, link: linkAbs }),
       labels: labels.slice(0, 5).map((l) => stripHtml(l).slice(0, 40)),
       ...locality({ title, summary, labels, sourceDistrict }),
+      kw: keywords(title, summary),
       author: stripHtml(txt(it['dc:creator']) || txt(it.author?.name) || txt(it.author)).slice(0, 120) || null,
       publishedAt: Timestamp.fromDate(parseDate(txt(it.pubDate) || txt(it['dc:date']) || txt(it.published) || txt(it.updated))),
     });
@@ -195,7 +198,7 @@ async function commitInChunks(ops) {
 }
 
 /** Tek kaynağı okur ve yazar. Var olan haberde gizli/manşet durumuna, ilk yayın tarihine ve elle düzeltilen alanlara dokunmaz. */
-const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible', 'labels', 'ilceler', 'yerel'];
+const SAME_KEYS = ['title', 'summary', 'link', 'imageUrl', 'category', 'author', 'visible', 'labels', 'ilceler', 'yerel', 'kw'];
 async function fetchSource(sourceDoc, fresh = []) {
   const s = sourceDoc.data();
   const now = Timestamp.now();
@@ -217,6 +220,7 @@ async function fetchSource(sourceDoc, fresh = []) {
           const { publishedAt, ...upd } = fields;
           upd.visible = !!s.active && !cur.hidden;
           for (const k of Object.keys(cur.manual ?? {})) delete upd[k];
+          if (cur.manual?.title) upd.kw = keywords(cur.title, upd.summary ?? cur.summary);
           const same = (k) => JSON.stringify(upd[k] ?? null) === JSON.stringify(cur[k] ?? null);
           if (SAME_KEYS.every((k) => !(k in upd) || same(k))) return;
           changed++;
@@ -738,6 +742,7 @@ export const adminUpdateArticle = onCall(callOpts, async (req) => {
     const t = title.trim().slice(0, 300);
     if (t.length < 5) throw new HttpsError('invalid-argument', 'Başlık çok kısa');
     upd.title = t;
+    upd.kw = keywords(t, snap.get('summary'));
     manual.title = true;
   }
   if (typeof category === 'string') {
@@ -946,6 +951,7 @@ async function fetchTff(pageId, groupId) {
 /** Ordu takımlarının bulunduğu grupların puan durumlarını "services/spor" belgesine yazar */
 export async function updateSports() {
   const leagues = [];
+  const matches = [];
   for (const lg of LEAGUES) {
     const first = await fetchTff(lg.pageId);
     const groups = parseGroups(first, lg.pageId);
@@ -954,6 +960,10 @@ export async function updateSports() {
       const html = g.id ? await fetchTff(lg.pageId, g.id) : first;
       const rows = parseStandings(html);
       if (!rows.some((r) => r.ordu)) continue;
+      const week = parseWeekNo(html);
+      for (const mt of parseWeekMatches(html)) {
+        if (mt.ordu) matches.push({ ...mt, home: prettyTeam(mt.home), away: prettyTeam(mt.away), league: lg.name, week });
+      }
       leagues.push({
         id: `${lg.id}-${g.id ?? 'tek'}`,
         name: lg.name,
@@ -963,13 +973,66 @@ export async function updateSports() {
       });
     }
   }
-  if (leagues.length) await db.collection('services').doc('spor').set({ leagues, updatedAt: FieldValue.serverTimestamp() });
-  return leagues.length;
+  matches.sort((a, b) => kickoffMs(a) - kickoffMs(b));
+  if (leagues.length) await db.collection('services').doc('spor').set({ leagues, matches, updatedAt: FieldValue.serverTimestamp() });
+  return { groups: leagues.length, matches };
 }
 
-export const fetchSports = onSchedule({ schedule: 'every 3 hours', timeZone: 'Europe/Istanbul', timeoutSeconds: 120, memory: '256MiB' }, async () => {
-  const n = await updateSports();
-  logger.info('Spor puan durumları güncellendi', { groups: n });
+// Maç günü: maç saatine yakın sık, diğer zamanlarda 3 saatte bir çekilir; maç günü ve sonuç bildirimi "spor" konusuna gider
+const SPORT_TOPIC = 'spor';
+const sportStateRef = () => db.collection('sportsState').doc('main');
+const HOUR = 3_600_000;
+
+function sportsDue(state, now = Date.now()) {
+  if (!state.lastFetchAt || now - state.lastFetchAt > 3 * HOUR - 5 * 60_000) return true;
+  // Maç saati yaklaşırken ve maçtan sonraki 4 saatte 20 dakikada bir
+  return (state.upcoming ?? []).some((k) => now > k - HOUR && now < k + 4 * HOUR);
+}
+
+async function sendSport(title, body) {
+  await getMessaging().send({
+    topic: SPORT_TOPIC,
+    notification: { title, body },
+    data: { type: 'spor' },
+    android: { priority: 'high', notification: { color: '#6B21A8' } },
+    apns: { payload: { aps: { sound: 'default' } } },
+  });
+  await db.collection('notifications').add({ title, body, articleId: null, auto: true, reason: 'maç günü', sentBy: null, sentAt: FieldValue.serverTimestamp() });
+}
+
+export async function runSports({ force = false } = {}) {
+  const ref = sportStateRef();
+  const state = (await ref.get()).data() ?? {};
+  if (!force && !sportsDue(state)) return { skipped: true };
+  const { groups, matches } = await updateSports();
+  const now = Date.now();
+  const notified = { ...(state.notified ?? {}) };
+  const { hour } = istParts();
+  for (const mt of matches) {
+    const k = kickoffMs(mt);
+    const done = notified[mt.id] ?? [];
+    const vs = `${mt.home} - ${mt.away}`;
+    // Maç günü hatırlatması: başlamadan en fazla 5 saat önce, 08:00 sonrasında
+    if (!mt.score && !done.includes('pre') && k > now && k - now < 5 * HOUR && hour >= 8) {
+      await sendSport(`Maç günü · ${mt.league}`, `${vs} bugün ${mt.time ?? ''}`.trim());
+      notified[mt.id] = [...done, 'pre'];
+    }
+    // Sonuç: skor açıklanmış ve başlama saatinden en az 100 dk geçmişse (son 24 saat)
+    if (mt.score && !done.includes('res') && now > k + 100 * 60_000 && now - k < 24 * HOUR) {
+      await sendSport(`Maç sonucu · ${mt.league}`, `${mt.home} ${mt.score[0]}-${mt.score[1]} ${mt.away}`);
+      notified[mt.id] = [...(notified[mt.id] ?? done), 'res'];
+    }
+  }
+  // Eski kayıtları temizle (yalnızca bu haftanın maçları kalır)
+  const keep = new Set(matches.map((m) => m.id));
+  for (const id of Object.keys(notified)) if (!keep.has(id)) delete notified[id];
+  await ref.set({ lastFetchAt: now, upcoming: matches.map(kickoffMs).filter((k) => k > now - 5 * HOUR), notified });
+  return { groups, matches: matches.length };
+}
+
+export const fetchSports = onSchedule({ schedule: 'every 20 minutes', timeZone: 'Europe/Istanbul', timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  const r = await runSports();
+  if (!r.skipped) logger.info('Spor güncellendi', r);
 });
 
 // ---------------------------------------------------------------- ana ekran widget'ı
@@ -1092,6 +1155,7 @@ export const adminReviewTip = onCall(callOpts, async (req) => {
     imageUrl: tip.get('photo') ? `https://orduhaber-99edd.web.app/api/ihbar-foto/${ref.id}` : null,
     category,
     labels: ['Okur haberi'],
+    kw: keywords(title, body),
     author: null,
     ilceler: ilce ? [ilce] : [],
     yerel: true,
@@ -1171,4 +1235,324 @@ export const onSourceWritten = onDocumentWritten({ document: 'sources/{sourceId}
   const active = !!after.get('active');
   const snap = await articles.get();
   await commitInChunks(snap.docs.map((d) => (b) => b.update(d.ref, { visible: active && !d.get('hidden') })));
+});
+
+// ---------------------------------------------------------------- ölçüm sayaçları (kaynak sitelere giden okur, yerel reklam)
+
+const SRC_ID = /^[a-z0-9_-]{2,40}$/i;
+const AD_ID = /^[A-Za-z0-9]{6,40}$/;
+
+/**
+ * Uygulama biriktirdiği sayaçları gönderir: { events: [{ s: kaynak, k: 'view'|'click' } | { a: reklam, k: 'imp'|'click' }] }.
+ * Kişisel veri yok; yalnızca gün bazında toplam sayı tutulur.
+ */
+export const countEvents = onCall({ ...callOpts, memory: '256MiB' }, async (req) => {
+  const events = Array.isArray(req.data?.events) ? req.data.events.slice(0, 50) : [];
+  const { day } = istParts();
+  const src = new Map();
+  const ads = new Map();
+  for (const e of events) {
+    if (e && typeof e.s === 'string' && SRC_ID.test(e.s) && (e.k === 'view' || e.k === 'click')) {
+      const c = src.get(e.s) ?? { views: 0, clicks: 0 };
+      c[e.k === 'view' ? 'views' : 'clicks']++;
+      src.set(e.s, c);
+    } else if (e && typeof e.a === 'string' && AD_ID.test(e.a) && (e.k === 'imp' || e.k === 'click')) {
+      const c = ads.get(e.a) ?? { imps: 0, clicks: 0 };
+      c[e.k === 'imp' ? 'imps' : 'clicks']++;
+      ads.set(e.a, c);
+    }
+  }
+  if (!src.size && !ads.size) return { ok: true };
+  const b = db.batch();
+  for (const [s, c] of src) {
+    b.set(db.collection('sourceStats').doc(`${s}_${day}`), { sourceId: s, day, views: FieldValue.increment(c.views), clicks: FieldValue.increment(c.clicks) }, { merge: true });
+  }
+  for (const [a, c] of ads) {
+    b.set(db.collection('houseAdStats').doc(`${a}_${day}`), { adId: a, day, imps: FieldValue.increment(c.imps), clicks: FieldValue.increment(c.clicks) }, { merge: true });
+  }
+  await b.commit();
+  return { ok: true };
+});
+
+// ---------------------------------------------------------------- sabah ve akşam bülteni
+
+const BULLETIN_TOPIC = 'bulten';
+const ORDU = { lat: 40.9839, lon: 37.8764 };
+const WMO_TR = (c) =>
+  c === 0 ? 'açık' : c <= 2 ? 'parçalı bulutlu' : c === 3 ? 'kapalı' : c <= 48 ? 'sisli' : c <= 57 ? 'çiseleyen' : c <= 67 ? 'yağmurlu' : c <= 77 ? 'karlı' : c <= 82 ? 'sağanak' : c <= 86 ? 'kar sağanağı' : 'gök gürültülü';
+
+async function ourWeather() {
+  try {
+    const res = await fetch(
+      `https://api.open-meteo.com/v1/forecast?latitude=${ORDU.lat}&longitude=${ORDU.lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Europe%2FIstanbul&forecast_days=1`,
+      { signal: AbortSignal.timeout(8000) },
+    );
+    const d = (await res.json()).daily;
+    return { code: d.weather_code[0], max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]), rain: d.precipitation_probability_max[0] ?? 0 };
+  } catch {
+    return null;
+  }
+}
+
+export async function sendBulletin({ dryRun = false } = {}) {
+  const { day, hour } = istParts();
+  const morning = hour < 14;
+  const since = Timestamp.fromMillis(Date.now() - (morning ? 14 : 11) * HOUR);
+  const snap = await db
+    .collection('articles')
+    .where('visible', '==', true)
+    .where('yerel', '==', true)
+    .orderBy('publishedAt', 'desc')
+    .limit(120)
+    .get();
+  const rows = snap.docs
+    .filter((d) => d.get('publishedAt').toMillis() >= since.toMillis())
+    .map((d) => ({ id: d.id, sourceId: d.get('sourceId'), pinned: !!d.get('pinned'), notified: !!d.get('notifiedAt'), publishedAt: d.get('publishedAt').toMillis(), title: d.get('title'), imageUrl: d.get('imageUrl') ?? null }));
+  const items = pickBulletin(rows, 5);
+  if (items.length < 3) return { skipped: 'az haber', count: items.length };
+  const weather = morning ? await ourWeather() : null;
+  const today = (await db.collection('services').doc('today').get()).data() ?? {};
+  const findik = today.findik?.prices?.[0] ?? null;
+  const id = `${day}-${morning ? 'sabah' : 'aksam'}`;
+  const doc = {
+    kind: morning ? 'sabah' : 'aksam',
+    day,
+    items: items.map(({ id: aid, sourceId, title, imageUrl }) => ({ id: aid, sourceId, title, imageUrl })),
+    weather,
+    findik,
+    createdAt: FieldValue.serverTimestamp(),
+  };
+  const facts = [
+    weather ? `${weather.min}°/${weather.max}° ${WMO_TR(weather.code)}${weather.rain >= 40 ? `, yağış %${weather.rain}` : ''}` : null,
+    findik ? `fındık ${findik.tl} TL` : null,
+  ].filter(Boolean);
+  const title = `${morning ? 'Sabah' : 'Akşam'} bülteni · Ordu'da bugün${facts.length ? `: ${facts.join(', ')}` : ''}`.slice(0, 110);
+  const body = `${items[0].title} ve ${items.length - 1} haber daha`.slice(0, 230);
+  if (dryRun) return { id, title, body, items: doc.items.map((i) => i.title) };
+  await db.collection('bulletins').doc(id).set(doc);
+  await getMessaging().send({
+    topic: BULLETIN_TOPIC,
+    notification: { title, body, ...(items[0].imageUrl ? { imageUrl: items[0].imageUrl } : {}) },
+    data: { type: 'bulten', bulletinId: id },
+    android: { notification: { color: '#6B21A8', ...(items[0].imageUrl ? { imageUrl: items[0].imageUrl } : {}) } },
+    apns: { payload: { aps: { sound: 'default' } } },
+  });
+  await db.collection('notifications').add({ title, body, articleId: null, auto: true, reason: 'bülten', sentBy: null, sentAt: FieldValue.serverTimestamp() });
+  return { id, count: items.length };
+}
+
+export const bulletin = onSchedule({ schedule: '0 8,19 * * *', timeZone: 'Europe/Istanbul', timeoutSeconds: 120, memory: '256MiB' }, async () => {
+  const r = await sendBulletin();
+  logger.info('Bülten', r);
+  await publishHouseAds().catch((e) => logger.warn('Reklam listesi güncellenemedi', { e: String(e) }));
+});
+
+/** Yönetici: bülteni önizler (göndermeden) ya da hemen gönderir */
+export const adminBulletin = onCall(callOpts, async (req) => {
+  const send = !!req.data?.send;
+  await requireAdmin(req, send ? 'admin' : 'editor');
+  const r = await sendBulletin({ dryRun: !send });
+  if (send) await audit(req, 'bulletin.send', r.id ?? null, r);
+  return r;
+});
+
+// ---------------------------------------------------------------- yerel reklam (esnaf reklamları)
+
+const AD_IMG_MAX = 700_000; // base64 uzunluğu (~520 KB JPEG)
+
+/** Yayındaki reklamları "services/reklam" belgesine yazar; uygulama oradan okur */
+export async function publishHouseAds() {
+  const snap = await db.collection('houseAds').get();
+  const ads = activeAds(snap.docs.map((d) => ({ id: d.id, ...d.data() })), istParts().day);
+  await db.collection('services').doc('reklam').set({ ads, updatedAt: FieldValue.serverTimestamp() });
+  return ads.length;
+}
+
+const adText = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+export const adminHouseAds = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const since = istParts(new Date(Date.now() - 29 * 86_400_000)).day;
+  const [ads, stats] = await Promise.all([db.collection('houseAds').orderBy('createdAt', 'desc').get(), db.collection('houseAdStats').where('day', '>=', since).get()]);
+  const tot = {};
+  for (const d of stats.docs) {
+    const t = (tot[d.get('adId')] ??= { imps: 0, clicks: 0 });
+    t.imps += d.get('imps') ?? 0;
+    t.clicks += d.get('clicks') ?? 0;
+  }
+  const today = istParts().day;
+  return {
+    ads: ads.docs.map((d) => {
+      const a = d.data();
+      const live = activeAds([{ id: d.id, ...a }], today).length > 0;
+      return {
+        id: d.id,
+        advertiser: a.advertiser ?? '',
+        title: a.title ?? '',
+        text: a.text ?? '',
+        url: a.url ?? '',
+        imageUrl: a.imageUrl ?? null,
+        ilceler: a.ilceler ?? [],
+        placement: a.placement ?? 'ikisi',
+        weight: a.weight ?? 1,
+        start: a.start ?? null,
+        end: a.end ?? null,
+        active: !!a.active,
+        live,
+        last30: tot[d.id] ?? { imps: 0, clicks: 0 },
+      };
+    }),
+  };
+});
+
+export const adminSaveHouseAd = onCall({ ...callOpts, memory: '512MiB' }, async (req) => {
+  await requireAdmin(req, 'admin');
+  const d = req.data ?? {};
+  const url = safeAdUrl(d.url);
+  if (!url) throw new HttpsError('invalid-argument', 'Bağlantı https:// ile başlamalı ya da tel: numarası olmalı');
+  const advertiser = adText(d.advertiser, 60);
+  if (advertiser.length < 2) throw new HttpsError('invalid-argument', 'Reklam veren adını yaz');
+  const ilceler = (Array.isArray(d.ilceler) ? d.ilceler : []).filter((i) => DISTRICTS[i]).slice(0, 19);
+  const placement = ['akis', 'haber', 'ikisi'].includes(d.placement) ? d.placement : 'ikisi';
+  if ((d.start && !isDay(d.start)) || (d.end && !isDay(d.end))) throw new HttpsError('invalid-argument', 'Tarihler YYYY-AA-GG biçiminde olmalı');
+  if (d.start && d.end && d.end < d.start) throw new HttpsError('invalid-argument', 'Bitiş tarihi başlangıçtan önce olamaz');
+  const image = typeof d.image === 'string' && d.image ? d.image : null;
+  if (image && (image.length > AD_IMG_MAX || !/^[A-Za-z0-9+/=]+$/.test(image.slice(0, 2000)))) throw new HttpsError('invalid-argument', 'Görsel çok büyük ya da geçersiz');
+  const ref = d.id && AD_ID.test(String(d.id)) ? db.collection('houseAds').doc(String(d.id)) : db.collection('houseAds').doc();
+  const old = await ref.get();
+  const fields = {
+    advertiser,
+    title: adText(d.title, 60),
+    text: adText(d.text, 140),
+    url,
+    ilceler,
+    placement,
+    weight: Math.min(10, Math.max(1, Number(d.weight) || 1)),
+    start: d.start || null,
+    end: d.end || null,
+    active: !!d.active,
+    updatedAt: FieldValue.serverTimestamp(),
+    ...(old.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+  };
+  if (image) {
+    const v = Date.now();
+    await db.collection('houseAdImages').doc(ref.id).set({ data: image, v });
+    fields.imageUrl = `https://orduhaber-99edd.web.app/api/reklam-gorsel/${ref.id}?v=${v}`;
+  }
+  if (!fields.imageUrl && !old.get('imageUrl') && !fields.text) throw new HttpsError('invalid-argument', 'Görsel ya da kısa metin ekle');
+  await ref.set(fields, { merge: true });
+  const live = await publishHouseAds();
+  await audit(req, old.exists ? 'ad.edit' : 'ad.create', ref.id, { advertiser, url, active: fields.active, start: fields.start, end: fields.end });
+  return { id: ref.id, live };
+});
+
+export const adminDeleteHouseAd = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const id = String(req.data?.id ?? '');
+  if (!AD_ID.test(id)) throw new HttpsError('invalid-argument', 'Geçersiz reklam');
+  const snap = await db.collection('houseAds').doc(id).get();
+  await db.collection('houseAds').doc(id).delete();
+  await db.collection('houseAdImages').doc(id).delete();
+  await publishHouseAds();
+  await audit(req, 'ad.delete', id, { advertiser: snap.get('advertiser') ?? null });
+  return { ok: true };
+});
+
+/** /api/reklam-gorsel/<id> */
+export const houseAdImage = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
+  const id = String(req.path.split('/').filter(Boolean).pop() ?? '');
+  const snap = AD_ID.test(id) ? await db.collection('houseAdImages').doc(id).get() : null;
+  if (!snap?.exists) {
+    res.status(404).send('Bulunamadı');
+    return;
+  }
+  res.set('Cache-Control', 'public, max-age=604800, immutable');
+  res.set('Content-Type', 'image/jpeg');
+  res.send(Buffer.from(snap.get('data'), 'base64'));
+});
+
+// ---------------------------------------------------------------- haber sitelerine rapor
+
+/** 30 günlük kaynak sayaçları: { [sourceId]: { views, clicks, days: { 'YYYY-AA-GG': { views, clicks } } } } */
+async function sourceStatsSince(days, sourceId = null) {
+  const since = istParts(new Date(Date.now() - (days - 1) * 86_400_000)).day;
+  let q = db.collection('sourceStats').where('day', '>=', since);
+  const snap = await q.get();
+  const out = {};
+  for (const d of snap.docs) {
+    const s = d.get('sourceId');
+    if (sourceId && s !== sourceId) continue;
+    const t = (out[s] ??= { views: 0, clicks: 0, days: {} });
+    const v = d.get('views') ?? 0;
+    const c = d.get('clicks') ?? 0;
+    t.views += v;
+    t.clicks += c;
+    t.days[d.get('day')] = { views: v, clicks: c };
+  }
+  return { since, stats: out };
+}
+
+export const adminSourceStats = onCall(callOpts, async (req) => {
+  await requireAdmin(req);
+  const days = Math.min(90, Math.max(7, Number(req.data?.days) || 30));
+  return sourceStatsSince(days);
+});
+
+/** Bir kaynak için paylaşılabilir rapor bağlantısı üretir; öncekiler geçersiz olur */
+export const adminSourceReportLink = onCall(callOpts, async (req) => {
+  await requireAdmin(req, 'admin');
+  const sourceId = String(req.data?.sourceId ?? '');
+  if (!SRC_ID.test(sourceId) || !(await db.collection('sources').doc(sourceId).get()).exists) throw new HttpsError('not-found', 'Kaynak bulunamadı');
+  const old = await db.collection('sourceReports').where('sourceId', '==', sourceId).get();
+  const b = db.batch();
+  old.docs.forEach((d) => b.delete(d.ref));
+  const token = createHash('sha256').update(`${sourceId}|${Date.now()}|${Math.random()}|${req.auth.uid}`).digest('hex').slice(0, 32);
+  b.set(db.collection('sourceReports').doc(token), { sourceId, createdAt: FieldValue.serverTimestamp(), createdBy: req.auth.uid });
+  await b.commit();
+  await audit(req, 'source.reportLink', sourceId, {});
+  return { url: `https://orduhaber-99edd.web.app/rapor/${token}` };
+});
+
+/** /rapor/<token> — kaynak sitenin sahibine son 30 günde Ordu Haber'in gönderdiği okur sayısı */
+export const sourceReport = onRequest({ memory: '256MiB', maxInstances: 3 }, async (req, res) => {
+  const token = String(req.path.split('/').filter(Boolean).pop() ?? '').replace(/[^a-f0-9]/g, '');
+  const rep = token.length === 32 ? await db.collection('sourceReports').doc(token).get() : null;
+  res.set('Cache-Control', 'private, no-store');
+  res.set('X-Robots-Tag', 'noindex');
+  if (!rep?.exists) {
+    res.status(404).send('<!doctype html><meta charset="utf-8"><p>Bu rapor bağlantısı geçersiz ya da yenilenmiş.</p>');
+    return;
+  }
+  const sourceId = rep.get('sourceId');
+  const src = (await db.collection('sources').doc(sourceId).get()).data() ?? {};
+  const { stats } = await sourceStatsSince(30, sourceId);
+  const t = stats[sourceId] ?? { views: 0, clicks: 0, days: {} };
+  const days = [];
+  for (let i = 29; i >= 0; i--) {
+    const day = istParts(new Date(Date.now() - i * 86_400_000)).day;
+    days.push({ day, ...(t.days[day] ?? { views: 0, clicks: 0 }) });
+  }
+  const max = Math.max(1, ...days.map((d) => d.clicks));
+  const count = (await db.collection('articles').where('sourceId', '==', sourceId).count().get()).data().count;
+  const fmt = (n) => n.toLocaleString('tr-TR');
+  const bars = days
+    .map((d) => `<div class="bar" title="${d.day}: ${d.clicks} okur sitenize gitti, ${d.views} haber açıldı"><span style="height:${Math.round((d.clicks / max) * 100)}%"></span></div>`)
+    .join('');
+  res.send(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>${esc(src.name ?? sourceId)} · Ordu Haber okur raporu</title>
+<style>:root{--bg:#f7f5fb;--fg:#1d1729;--mut:#6b6478;--card:#fff;--acc:#6B21A8;--line:#e7e2ef}@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--fg:#eceaf2;--mut:#a29cb0;--card:#191b22;--line:#2a2c35;--acc:#b98cf0}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}main{max-width:720px;margin:0 auto;padding:28px 16px 48px}
+h1{font-size:26px;margin:0 0 4px}p{color:var(--mut);margin:0 0 20px}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}.c b{display:block;font-size:26px}.c small{color:var(--mut)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:140px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.bar{flex:1;height:100%;display:flex;align-items:flex-end}.bar span{display:block;width:100%;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px}
+.ax{display:flex;justify-content:space-between;color:var(--mut);font-size:13px;margin-top:6px}footer{margin-top:28px;color:var(--mut);font-size:14px}
+@media(max-width:480px){.grid{grid-template-columns:1fr}}</style></head><body><main>
+<h1>${esc(src.name ?? sourceId)}</h1><p>Ordu Haber uygulamasının son 30 günde sitenize gönderdiği okurlar.</p>
+<div class="grid"><div class="c"><b>${fmt(t.clicks)}</b><small>okur haberi sitenizde açtı</small></div><div class="c"><b>${fmt(t.views)}</b><small>haberiniz uygulamada okundu</small></div><div class="c"><b>${fmt(count)}</b><small>haberiniz uygulamada listeleniyor</small></div></div>
+<div class="chart" role="img" aria-label="Son 30 günde günlük sitenize giden okur sayısı">${bars}</div>
+<div class="ax"><span>${esc(days[0].day)}</span><span>Günlük sitenize giden okur</span><span>${esc(days[29].day)}</span></div>
+<footer>Sayılar kişisel veri içermez; uygulamada haber açılışları ve "Kaynakta aç" dokunuşları gün bazında toplanır. Her haber kartında siteniz adıyla ve bağlantısıyla gösterilir. Sorularınız için: <a href="https://orduhaber-99edd.web.app/iletisim.html">iletişim</a>.</footer>
+</main></body></html>`);
 });

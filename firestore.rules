@@ -47,6 +47,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Sabah/akşam bülteni: sunucu yazar, herkes okur
+    match /bulletins/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /admins/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
       allow write: if false;

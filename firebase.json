@@ -53,6 +53,20 @@
     ],
     "rewrites": [
       {
+        "source": "/rapor/**",
+        "function": {
+          "functionId": "sourceReport",
+          "region": "europe-west3"
+        }
+      },
+      {
+        "source": "/api/reklam-gorsel/**",
+        "function": {
+          "functionId": "houseAdImage",
+          "region": "europe-west3"
+        }
+      },
+      {
         "source": "/api/ihbar-foto/**",
         "function": {
           "functionId": "tipPhoto",
