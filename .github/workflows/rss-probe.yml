@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - if: inputs.mode != 'page'
+      - if: inputs.mode == 'rss'
         run: python3 .github/scripts/rss-probe.py $SITES
         env:
           SITES: ${{ inputs.sites }}
@@ -27,6 +27,10 @@ jobs:
           SITES: ${{ inputs.sites }}
       - if: inputs.mode == 'tff'
         run: python3 .github/scripts/tff-probe.py $SITES
+        env:
+          SITES: ${{ inputs.sites }}
+      - if: inputs.mode == 'fixture'
+        run: python3 .github/scripts/tff-fixture-probe.py $SITES
         env:
           SITES: ${{ inputs.sites }}
       - if: inputs.mode == 'sports'
