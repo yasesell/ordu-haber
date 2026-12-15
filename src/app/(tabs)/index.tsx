@@ -47,13 +47,13 @@ export default function FeedScreen() {
   const header = (
     <View>
       <View style={[styles.top, { paddingTop: insets.top + 10 }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{todayLabel()}</Text>
+        <View style={{ flex: 1, minWidth: 0, marginRight: 4 }}>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{todayLabel()}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <View style={styles.logo}>
               <Image source={require('../../../assets/logo-badge.png')} style={{ width: 32, height: 32 }} contentFit="contain" />
             </View>
-            <Text style={{ color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.5, includeFontPadding: false, textAlignVertical: 'center' }}>Ordu Haber</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} maxFontSizeMultiplier={1.15} style={{ flexShrink: 1, color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.5, includeFontPadding: false, textAlignVertical: 'center' }}>Ordu Haber</Text>
           </View>
         </View>
         <Pressable
@@ -63,7 +63,7 @@ export default function FeedScreen() {
           hitSlop={6}
         >
           <Ionicons name="location" size={15} color={ilce ? '#fff' : colors.accent} />
-          <Text numberOfLines={1} style={{ color: ilce ? '#fff' : colors.text, fontSize: 13.5, fontWeight: '800', maxWidth: 92 }}>
+          <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={{ color: ilce ? '#fff' : colors.text, fontSize: 13.5, fontWeight: '800', maxWidth: 92 }}>
             {ilce ? DISTRICTS[ilce] : 'Tüm Ordu'}
           </Text>
           <Ionicons name="chevron-down" size={14} color={ilce ? '#fff' : colors.muted} />
