@@ -306,7 +306,7 @@ export default function SettingsScreen() {
             <View style={[styles.sep, { backgroundColor: colors.border }]} />
           </>
         )}
-        <Pressable onPress={() => WebBrowser.openBrowserAsync('https://orduhaber-99edd.web.app/gizlilik').catch(() => undefined)}>
+        <Pressable onPress={() => WebBrowser.openBrowserAsync('https://kodlune.com/orduhaber/gizlilik.html').catch(() => undefined)}>
           <Row icon="document-text-outline" text="Gizlilik politikası" />
         </Pressable>
       </Card>

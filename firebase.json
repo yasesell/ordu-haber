@@ -87,6 +87,28 @@
           "region": "europe-west3"
         }
       }
+    ],
+    "redirects": [
+      {
+        "source": "/gizlilik",
+        "destination": "https://kodlune.com/orduhaber/gizlilik.html",
+        "type": 301
+      },
+      {
+        "source": "/gizlilik.html",
+        "destination": "https://kodlune.com/orduhaber/gizlilik.html",
+        "type": 301
+      },
+      {
+        "source": "/hesap-silme",
+        "destination": "https://kodlune.com/orduhaber/hesap-silme.html",
+        "type": 301
+      },
+      {
+        "source": "/hesap-silme.html",
+        "destination": "https://kodlune.com/orduhaber/hesap-silme.html",
+        "type": 301
+      }
     ]
   }
 }
