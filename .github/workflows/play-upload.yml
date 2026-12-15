@@ -54,5 +54,7 @@ jobs:
           jq -n --arg vc "$VC" --arg notes "${{ inputs.notes }}" --arg track "${{ inputs.track }}" --arg status "${{ inputs.status }}" \
             '{track:$track, releases:[{name:("2.0.0 (" + $vc + ")"), versionCodes:[$vc], status:$status, releaseNotes:[{language:"tr-TR", text:$notes}]}]}' > track.json
           curl -s -X PUT -H "Authorization: Bearer $T" -H "Content-Type: application/json" --data @track.json "$API/edits/$EDIT/tracks/${{ inputs.track }}" | tee track-out.json
-          curl -s -X POST -H "Authorization: Bearer $T" "$API/edits/$EDIT:commit?changesNotSentForReview=${{ inputs.not_for_review }}" | tee commit.json
+          # Otomatik incelemeye gönderen hesaplarda parametre hiç verilmemeli
+          Q=""; [ "${{ inputs.not_for_review }}" = "true" ] && Q="?changesNotSentForReview=true"
+          curl -s -X POST -H "Authorization: Bearer $T" "$API/edits/$EDIT:commit$Q" | tee commit.json
           jq -e .id commit.json >/dev/null
