@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { Pressable, Platform, ScrollView, TextInput, View } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
@@ -10,7 +10,10 @@ import { errorText } from '../lib/firebase';
 import { useApp } from '../lib/store';
 
 export default function LoginScreen() {
-  const { colors, account, signInWithGoogle, signInWithApple, isDark: dark } = useApp();
+  const { colors, account, signInWithGoogle, signInWithApple, signInWithEmail, isDark: dark } = useApp();
+  const [showEmail, setShowEmail] = useState(false);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [appleOk, setAppleOk] = useState(false);
   useEffect(() => {
     if (Platform.OS === 'ios') AppleAuthentication.isAvailableAsync().then(setAppleOk).catch(() => undefined);
@@ -26,11 +29,11 @@ export default function LoginScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [account?.id]);
 
-  const signIn = async (how: 'google' | 'apple' = 'google') => {
+  const signIn = async (how: 'google' | 'apple' | 'email' = 'google') => {
     setBusy(true);
     setError('');
     try {
-      await (how === 'apple' ? signInWithApple() : signInWithGoogle());
+      await (how === 'apple' ? signInWithApple() : how === 'email' ? signInWithEmail(email, password) : signInWithGoogle());
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -69,6 +72,39 @@ export default function LoginScreen() {
           />
         )}
         <Button label="Google ile giriş yap" icon="logo-google" busy={busy} onPress={() => signIn('google')} style={{ marginTop: appleOk ? 12 : 18 }} />
+        {/* Ekip ve Google Play inceleme hesapları için; kayıt olma yok, hesaplar yönetimde açılır */}
+        {showEmail ? (
+          <View style={{ marginTop: 20, gap: 10 }}>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              placeholder="E-posta"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="username"
+              accessibilityLabel="E-posta"
+              style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, color: colors.text, fontSize: 16, backgroundColor: colors.surface }}
+            />
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              placeholder="Şifre"
+              placeholderTextColor={colors.muted}
+              secureTextEntry
+              textContentType="password"
+              accessibilityLabel="Şifre"
+              onSubmitEditing={() => email && password && signIn('email')}
+              style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 14, color: colors.text, fontSize: 16, backgroundColor: colors.surface }}
+            />
+            <Button label="E-posta ile giriş yap" icon="mail-outline" variant="secondary" busy={busy} disabled={!email || !password} onPress={() => signIn('email')} />
+          </View>
+        ) : (
+          <Pressable onPress={() => setShowEmail(true)} accessibilityRole="button" style={{ alignSelf: 'center', padding: 12, marginTop: 8 }}>
+            <Text style={{ color: colors.textSoft, fontSize: 14, fontWeight: '600' }}>E-posta ile giriş (ekip hesapları)</Text>
+          </Pressable>
+        )}
         {!!error && <Text style={{ color: '#E53935', marginTop: 16, fontSize: 15, lineHeight: 21 }}>{error}</Text>}
         <Text style={{ color: colors.muted, fontSize: 12.5, lineHeight: 18, marginTop: 24, textAlign: 'center' }}>
           Giriş yaparak hesabının adı ve e-posta adresinin Ordu Haber hesabı için kullanılmasını kabul edersin. Ayrıntılar gizlilik politikasında.

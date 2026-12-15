@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getAnalytics, resetAnalyticsData, setAnalyticsCollectionEnabled } from '@react-native-firebase/analytics';
-import { AppleAuthProvider, GoogleAuthProvider, onAuthStateChanged, updateProfile, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
+import { AppleAuthProvider, GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, updateProfile, signInWithCredential, signOut as fbSignOut, type User } from '@react-native-firebase/auth';
 import { getCrashlytics, setCrashlyticsCollectionEnabled, setUserId } from '@react-native-firebase/crashlytics';
 import {
   collection,
@@ -121,6 +121,8 @@ type Ctx = Persisted & {
   clearRead: () => void;
   toggleSource: (id: string) => void;
   signInWithGoogle: () => Promise<boolean>;
+  /** Ekip ve inceleme hesapları: önceden açılmış e-posta/şifre hesabıyla giriş (kayıt yok) */
+  signInWithEmail: (email: string, password: string) => Promise<boolean>;
   /** Yalnızca iOS: Apple ile giriş */
   signInWithApple: () => Promise<boolean>;
   signOut: () => Promise<void>;
@@ -331,6 +333,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const idToken = res.data?.idToken;
         if (!idToken) throw new Error('Google girişi tamamlanamadı');
         await signInWithCredential(auth(), GoogleAuthProvider.credential(idToken));
+        return true;
+      },
+      signInWithEmail: async (email, password) => {
+        await signInWithEmailAndPassword(auth(), email.trim(), password);
         return true;
       },
       signInWithApple: async () => {

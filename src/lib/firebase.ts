@@ -55,6 +55,9 @@ export function errorText(e: unknown): string {
   if (/permission-denied|PERMISSION_DENIED/i.test(code + msg)) return msg.includes('yönetici') ? msg.replace(/^\[.*?\]\s*/, '') : 'Bu işlem için yetkin yok.';
   if (/unauthenticated/i.test(code)) return 'Giriş yapmalısın.';
   if (/sign_in_cancelled|canceled|cancelled/i.test(code + msg)) return '';
+  if (/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/i.test(code + msg)) return 'E-posta ya da şifre hatalı.';
+  if (/too-many-requests/i.test(code + msg)) return 'Çok fazla deneme yapıldı, biraz sonra tekrar dene.';
+  if (/operation-not-allowed/i.test(code + msg)) return 'E-posta ile giriş şu an kapalı.';
   if (/DEVELOPER_ERROR/i.test(msg)) return 'Google girişi bu sürümde yapılandırılmamış. Uygulamayı güncelle.';
   if (/failed-precondition.*index|requires an index/i.test(code + msg)) return 'Veritabanı hazırlanıyor, birkaç dakika sonra tekrar dene.';
   return msg.replace(/^\[[\w/-]+\]\s*/, '');

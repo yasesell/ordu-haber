@@ -1,0 +1,25 @@
+name: Firebase e-posta/şifre girişini aç
+# Ekip ve Google Play inceleme hesapları için e-posta/şifre girişini açar. Kayıt olma uygulamada yok;
+# hesaplar Firebase Console > Authentication > Users > Add user ile açılır.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  enable:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: orduhaber-99edd
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/673631212657/locations/global/workloadIdentityPools/github/providers/ordu-haber
+          service_account: github-deploy@orduhaber-99edd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: E-posta/şifre sağlayıcısını aç
+        run: |
+          T=$(gcloud auth print-access-token)
+          curl -sf -X PATCH -H "Authorization: Bearer $T" -H "X-Goog-User-Project: $PROJECT" -H "Content-Type: application/json" \
+            "https://identitytoolkit.googleapis.com/admin/v2/projects/$PROJECT/config?updateMask=signIn.email.enabled,signIn.email.passwordRequired" \
+            -d '{"signIn":{"email":{"enabled":true,"passwordRequired":true}}}' | jq -c '.signIn.email'
