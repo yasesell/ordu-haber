@@ -8,6 +8,9 @@ on:
       price:
         description: Aylık fiyat (TL)
         default: '19.99'
+      yearly_price:
+        description: Yıllık plan fiyatı (TL); boşsa yıllık plan eklenmez
+        default: ''
 permissions:
   contents: read
   id-token: write
@@ -47,3 +50,26 @@ jobs:
           curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
             "$B/subscriptions/reklamsiz/basePlans/aylik:activate" -d "{\"packageName\":\"$PKG\",\"productId\":\"reklamsiz\",\"basePlanId\":\"aylik\"}" | tee act.json
           grep -q '"ACTIVE"' act.json && echo "SONUC temel plan etkin" || echo "SONUC etkinleştirme yanıtı yukarıda"
+      - name: Yıllık planı ekle ve etkinleştir
+        if: ${{ inputs.yearly_price != '' }}
+        env:
+          PRICE: ${{ inputs.yearly_price }}
+        run: |
+          T=$(gcloud auth print-access-token --scopes=https://www.googleapis.com/auth/androidpublisher 2>/dev/null || gcloud auth print-access-token)
+          B=https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$PKG
+          UNITS=${PRICE%.*}; FRAC=${PRICE#*.}; NANOS=$(printf '%-9s' "$FRAC" | tr ' ' 0)
+          curl -sf -H "Authorization: Bearer $T" "$B/subscriptions/reklamsiz" > cur.json
+          if jq -e '.basePlans[] | select(.basePlanId=="yillik")' cur.json >/dev/null; then
+            echo "SONUC yıllık plan zaten var"
+          else
+            jq --arg u "$UNITS" --argjson n "$NANOS" '.basePlans += [{ basePlanId: "yillik",
+                autoRenewingBasePlanType: { billingPeriodDuration: "P1Y", gracePeriodDuration: "P7D", resubscribeState: "RESUBSCRIBE_STATE_ACTIVE" },
+                regionalConfigs: [{ regionCode: "TR", newSubscriberAvailability: true, price: { currencyCode: "TRY", units: $u, nanos: $n } }] }]
+              | del(.basePlans[] | select(.basePlanId=="yillik") | .state)' cur.json > body.json
+            curl -s -X PATCH -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+              "$B/subscriptions/reklamsiz?updateMask=basePlans&regionsVersion.version=2022/02" -d @body.json | tee patched.json
+            jq -e '.basePlans[] | select(.basePlanId=="yillik")' patched.json >/dev/null && echo "SONUC yıllık plan eklendi" || { echo "SONUC HATA"; exit 1; }
+          fi
+          curl -s -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
+            "$B/subscriptions/reklamsiz/basePlans/yillik:activate" -d "{\"packageName\":\"$PKG\",\"productId\":\"reklamsiz\",\"basePlanId\":\"yillik\"}" | tee act2.json
+          jq -r '.basePlans[] | "SONUC plan \(.basePlanId) \(.state) \(.regionalConfigs[0].price.units),\(.regionalConfigs[0].price.nanos // 0) TL"' act2.json || true
