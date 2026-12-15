@@ -15,15 +15,32 @@ import { setAdFree } from './ads';
 import { call } from './firebase';
 
 /**
- * Reklamsız abonelik (Google Play, aylık). Satın alma Play'de yapılır; sunucu (verifySubscription)
+ * Reklamsız abonelik (Google Play, aylık ya da yıllık). Satın alma Play'de yapılır; sunucu (verifySubscription)
  * Google'a sorup doğrular. Doğrulanan bitiş tarihi telefonda saklanır, süresince reklam gösterilmez.
  */
 export const SKU = 'reklamsiz';
 const KEY = 'ordu-haber:premium';
 export const MANAGE_URL = `https://play.google.com/store/account/subscriptions?sku=${SKU}&package=com.orduhaber.app`;
 
-type State = { until: number; team: boolean; busy: boolean; error: string | null; price: string | null; available: boolean | null };
-let state: State = { until: 0, team: false, busy: false, error: null, price: null, available: null };
+export type PlanId = 'aylik' | 'yillik';
+export type Plan = { id: PlanId; price: string; amount: number; token: string };
+type State = { until: number; team: boolean; busy: boolean; error: string | null; price: string | null; available: boolean | null; plans: Plan[] };
+let state: State = { until: 0, team: false, busy: false, error: null, price: null, available: null, plans: [] };
+
+type Offer = { basePlanIdAndroid?: string | null; offerTokenAndroid?: string | null; displayPrice?: string; price?: number; id?: string };
+/** Play'deki temel planlar (aylık, yıllık); indirim teklifleri değil, yalnızca temel planın kendisi */
+function plansOf(prod: unknown): Plan[] {
+  const offers = ((prod as { subscriptionOffers?: Offer[] | null } | undefined)?.subscriptionOffers ?? []).filter((o) => o.offerTokenAndroid);
+  const out: Plan[] = [];
+  for (const id of ['aylik', 'yillik'] as PlanId[]) {
+    const mine = offers.filter((o) => o.basePlanIdAndroid === id);
+    const base = mine.find((o) => !o.id || o.id === id || o.id === '') ?? mine[0];
+    if (base) out.push({ id, price: base.displayPrice ?? '', amount: base.price ?? 0, token: base.offerTokenAndroid! });
+  }
+  // Eski kitaplıklarda basePlanId gelmezse ilk teklif aylık sayılır
+  if (!out.length && offers[0]) out.push({ id: 'aylik', price: offers[0].displayPrice ?? '', amount: offers[0].price ?? 0, token: offers[0].offerTokenAndroid! });
+  return out;
+}
 const subs = new Set<(s: State) => void>();
 const set = (p: Partial<State>) => {
   state = { ...state, ...p };
@@ -85,7 +102,8 @@ export async function initPremium() {
     await restore(false);
     const products = await fetchProducts({ skus: [SKU], type: 'subs' });
     const prod = products?.[0];
-    set({ available: !!prod, price: prod?.displayPrice ?? null });
+    const plans = plansOf(prod);
+    set({ available: !!prod && plans.length > 0, price: plans.find((x) => x.id === 'aylik')?.price ?? prod?.displayPrice ?? null, plans });
   } catch {
     set({ available: false });
   }
@@ -103,14 +121,14 @@ export async function restore(report = true) {
   }
 }
 
-export async function subscribe() {
+export async function subscribe(plan: PlanId = 'aylik') {
   set({ busy: true, error: null });
   try {
     const products = await fetchProducts({ skus: [SKU], type: 'subs' });
-    const prod = products?.[0] as { subscriptionOffers?: { offerTokenAndroid?: string | null }[] } | undefined;
-    const offerToken = prod?.subscriptionOffers?.find((o) => o.offerTokenAndroid)?.offerTokenAndroid;
-    if (!offerToken) throw new Error('Abonelik şu an satışta değil.');
-    await requestPurchase({ type: 'subs', request: { google: { skus: [SKU], subscriptionOffers: [{ sku: SKU, offerToken }] } } });
+    const plans = plansOf(products?.[0]);
+    const chosen = plans.find((x) => x.id === plan) ?? plans[0];
+    if (!chosen) throw new Error('Abonelik şu an satışta değil.');
+    await requestPurchase({ type: 'subs', request: { google: { skus: [SKU], subscriptionOffers: [{ sku: SKU, offerToken: chosen.token }] } } });
   } catch (e) {
     set({ busy: false, error: (e as Error).message || 'Satın alma başlatılamadı.' });
   }
