@@ -49,11 +49,11 @@ export default function FeedScreen() {
       <View style={[styles.top, { paddingTop: insets.top + 10 }]}>
         <View style={{ flex: 1 }}>
           <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '600' }}>{todayLabel()}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
             <View style={styles.logo}>
               <Image source={require('../../../assets/logo-badge.png')} style={{ width: 32, height: 32 }} contentFit="contain" />
             </View>
-            <Text style={{ color: colors.text, fontSize: 30, fontWeight: '800', letterSpacing: -0.5 }}>Ordu Haber</Text>
+            <Text style={{ color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '800', letterSpacing: -0.5, includeFontPadding: false, textAlignVertical: 'center' }}>Ordu Haber</Text>
           </View>
         </View>
         <Pressable
@@ -207,7 +207,7 @@ export default function FeedScreen() {
 
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 16, paddingBottom: 8, gap: 12 },
-  logo: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  logo: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   iconBtn: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
   districtBtn: { height: 42, borderRadius: 21, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12 },
   backdrop: { flex: 1, backgroundColor: '#0008' },
