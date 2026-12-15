@@ -1,7 +1,8 @@
 // Bakım işleri (elle çalıştırılır): node maintenance.mjs <iş>
 //   recategorize — elle düzeltilmemiş tüm haberlerin kategorisini yeni kurallarla yeniden hesaplar
 import { initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { getAuth } from 'firebase-admin/auth';
 import { classify, isNotice } from './category.js';
 import { locality } from './locality.js';
 import { mergeServices } from './services.js';
@@ -103,6 +104,20 @@ if (task === 'recategorize') {
   console.log('Bülten önizleme:', pickBulletin(rows, 5).map((r) => `[${r.sourceId}] ${r.title}`));
   const kw = await db.collection('articles').where('visible', '==', true).where('kw', 'array-contains', 'beled').orderBy('publishedAt', 'desc').limit(5).get();
   console.log('Arama "belediye":', kw.docs.map((d) => d.get('title')));
+} else if (task === 'editor') {
+  // Bir hesaba editör rolü verir (ör. Play inceleme hesabı). E-posta MAINT_EMAIL ortam değişkeninden gelir.
+  const email = String(process.env.MAINT_EMAIL ?? '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Geçerli bir e-posta girin');
+  const u = await getAuth().getUserByEmail(email);
+  const ref = db.collection('admins').doc(u.uid);
+  const cur = await ref.get();
+  if (cur.exists && cur.get('role') === 'admin') {
+    console.log(`${email} zaten yönetici; değişiklik yapılmadı`);
+  } else {
+    await ref.set({ email, role: 'editor', addedBy: 'maintenance', note: 'Play inceleme hesabı', createdAt: FieldValue.serverTimestamp() });
+    await db.collection('auditLog').add({ action: 'role.set', target: u.uid, detail: { email, role: 'editor', via: 'maintenance' }, by: null, at: FieldValue.serverTimestamp() });
+    console.log(`${email} (${u.uid}) editör yapıldı`);
+  }
 } else if (task === 'services') {
   // Son 7 günün haberlerinden "bugün" belgesini baştan kur
   const since = new Date(Date.now() - 7 * 86_400_000);
