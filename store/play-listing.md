@@ -5,7 +5,7 @@
 - **Varsayılan dil:** Türkçe (tr-TR)
 - **Uygulama/oyun:** Uygulama · **Ücretsiz**
 - **Kategori:** Haber ve Dergiler
-- **İletişim e-postası:** onurbalci52@gmail.com
+- **İletişim e-postası:** destek@kodlune.com
 - **Web sitesi:** https://orduhaber-99edd.web.app
 - **Gizlilik politikası:** https://orduhaber-99edd.web.app/gizlilik
 
@@ -24,7 +24,7 @@ Ordu Haber, Ordu'nun yerel haber sitelerinden son haberleri tek bir akışta top
 
 Ordu Haber, haber sitelerinin herkese açık RSS akışlarını kullanır. Uygulamada haberin başlığı, kısa özeti ve görseli görünür; haberin tamamı her zaman "Haberin devamını oku" ile kaynak sitede açılır. Tüm haklar ilgili yayın kuruluşlarına aittir.
 
-Kaynağınızın eklenmesini ya da çıkarılmasını isterseniz onurbalci52@gmail.com adresine yazabilirsiniz.
+Kaynağınızın eklenmesini ya da çıkarılmasını isterseniz destek@kodlune.com adresine yazabilirsiniz.
 
 ## Grafikler
 | Öğe | Dosya |

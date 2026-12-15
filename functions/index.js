@@ -1553,6 +1553,6 @@ h1{font-size:26px;margin:0 0 4px}p{color:var(--mut);margin:0 0 20px}.grid{displa
 <div class="grid"><div class="c"><b>${fmt(t.clicks)}</b><small>okur haberi sitenizde açtı</small></div><div class="c"><b>${fmt(t.views)}</b><small>haberiniz uygulamada okundu</small></div><div class="c"><b>${fmt(count)}</b><small>haberiniz uygulamada listeleniyor</small></div></div>
 <div class="chart" role="img" aria-label="Son 30 günde günlük sitenize giden okur sayısı">${bars}</div>
 <div class="ax"><span>${esc(days[0].day)}</span><span>Günlük sitenize giden okur</span><span>${esc(days[29].day)}</span></div>
-<footer>Sayılar kişisel veri içermez; uygulamada haber açılışları ve "Kaynakta aç" dokunuşları gün bazında toplanır. Her haber kartında siteniz adıyla ve bağlantısıyla gösterilir. Sorularınız için: <a href="https://orduhaber-99edd.web.app/iletisim.html">iletişim</a>.</footer>
+<footer>Sayılar kişisel veri içermez; uygulamada haber açılışları ve "Kaynakta aç" dokunuşları gün bazında toplanır. Her haber kartında siteniz adıyla ve bağlantısıyla gösterilir. Sorularınız için: <a href="mailto:destek@kodlune.com">destek@kodlune.com</a>.</footer>
 </main></body></html>`);
 });
