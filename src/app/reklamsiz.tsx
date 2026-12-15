@@ -31,7 +31,9 @@ export default function AdFreeScreen() {
             {p.active ? 'Reklamsız okuyorsun' : 'Reklamsız oku'}
           </Text>
           <Text style={{ color: colors.textSoft, fontSize: 15, textAlign: 'center' }}>
-            {p.active && until
+            {p.team && !(p.until > Date.now())
+              ? 'Yayın ekibi hesabıyla giriş yaptığın için reklamsız kullanıyorsun.'
+              : p.active && until
               ? `Aboneliğin ${until.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })} tarihine kadar geçerli; iptal etmezsen her ay yenilenir.`
               : p.price
                 ? `Aylık ${p.price}. İstediğin zaman Google Play’den iptal edebilirsin.`
@@ -50,7 +52,7 @@ export default function AdFreeScreen() {
 
         {p.error ? <Text style={{ color: '#E53935', fontSize: 13.5 }}>{p.error}</Text> : null}
 
-        {p.active ? (
+        {p.team && !(p.until > Date.now()) ? null : p.active ? (
           <Button label="Aboneliği yönet" icon="settings-outline" variant="secondary" onPress={() => WebBrowser.openBrowserAsync(MANAGE_URL).catch(() => undefined)} />
         ) : (
           <Button label={p.price ? `Abone ol · ${p.price}/ay` : 'Abone ol'} icon="card-outline" busy={p.busy} disabled={!p.available} onPress={() => (track.purchaseStart(), subscribe())} />

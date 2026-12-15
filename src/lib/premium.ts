@@ -22,12 +22,12 @@ export const SKU = 'reklamsiz';
 const KEY = 'ordu-haber:premium';
 export const MANAGE_URL = `https://play.google.com/store/account/subscriptions?sku=${SKU}&package=com.orduhaber.app`;
 
-type State = { until: number; busy: boolean; error: string | null; price: string | null; available: boolean | null };
-let state: State = { until: 0, busy: false, error: null, price: null, available: null };
+type State = { until: number; team: boolean; busy: boolean; error: string | null; price: string | null; available: boolean | null };
+let state: State = { until: 0, team: false, busy: false, error: null, price: null, available: null };
 const subs = new Set<(s: State) => void>();
 const set = (p: Partial<State>) => {
   state = { ...state, ...p };
-  setAdFree(state.until > Date.now());
+  setAdFree(state.until > Date.now() || state.team);
   subs.forEach((f) => f(state));
 };
 
@@ -39,7 +39,15 @@ export function usePremium() {
       subs.delete(setS);
     };
   }, []);
-  return { ...s, active: s.until > Date.now() };
+  return { ...s, active: s.until > Date.now() || s.team };
+}
+
+/**
+ * Yayın ekibi (editör/yönetici) hesapları reklamsız kullanır. Google Play inceleme hesabı da editör
+ * olduğu için incelemeciler ücretli özelliği satın almadan görebilir.
+ */
+export function setTeamAdFree(on: boolean) {
+  if (state.team !== on) set({ team: on });
 }
 
 async function verify(p: Purchase) {

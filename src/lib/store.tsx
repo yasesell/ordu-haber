@@ -24,6 +24,7 @@ import { auth, call, db, GOOGLE_WEB_CLIENT_ID } from './firebase';
 import type { Article } from './news';
 import { dark, light, type Colors } from './theme';
 import { EMPTY_INTERESTS, learn, type Interests } from './foryou';
+import { setTeamAdFree } from './premium';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 
@@ -285,6 +286,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [ready, isAdminAccount, state.notify]);
 
   const update = useCallback((fn: (s: Persisted) => Persisted) => setState(fn), []);
+
+  // Yayın ekibi hesapları reklamsız (Play inceleme hesabı dahil)
+  useEffect(() => {
+    setTeamAdFree(!!account?.role);
+  }, [account?.role]);
 
   const value = useMemo<Ctx>(() => {
     const isDark = state.theme === 'dark' || (state.theme === 'system' && scheme === 'dark');
