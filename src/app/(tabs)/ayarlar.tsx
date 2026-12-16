@@ -14,6 +14,7 @@ import { track } from '../../lib/track';
 import { DISTRICTS, DISTRICT_LIST } from '../../lib/districts';
 import { usePremium } from '../../lib/premium';
 import { errorText } from '../../lib/firebase';
+import { CONTACT } from '../../lib/contact';
 
 const THEMES: { id: ThemeMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: 'system', label: 'Sistem', icon: 'phone-portrait-outline' },
@@ -130,6 +131,11 @@ export default function SettingsScreen() {
           <Button label="Google ile giriş yap" icon="logo-google" onPress={() => router.push('/giris')} />
         </Card>
       )}
+
+      <Label>Bize ulaşın</Label>
+      <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
+        <ListRow icon="mail-outline" label="İletişim" value={CONTACT.email} onPress={() => router.push('/iletisim')} last />
+      </View>
 
       <Label>Katkı</Label>
       <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
@@ -315,6 +321,9 @@ export default function SettingsScreen() {
       <Card>
         <Text style={{ color: colors.textSoft, fontSize: 14, lineHeight: 21 }}>
           Ordu Haber, Ordu'nun yerel haber sitelerinin herkese açık RSS akışlarını tek yerde toplar. Haberin tamamı ve tüm hakları ilgili yayın kuruluşuna aittir; her haberden kaynağına gidebilirsin.
+        </Text>
+        <Text style={{ color: colors.textSoft, fontSize: 14, lineHeight: 21, marginTop: 8 }}>
+          Yayıncı: {CONTACT.publisher} · İletişim: {CONTACT.email}
         </Text>
         <Text style={{ color: colors.muted, fontSize: 12.5, marginTop: 10 }}>Sürüm {Constants.expoConfig?.version ?? '1.0.0'}</Text>
       </Card>

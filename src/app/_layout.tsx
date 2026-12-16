@@ -88,6 +88,7 @@ function Root() {
         <Stack.Screen name="kaynak/[id]" />
         <Stack.Screen name="ara" options={{ animation: 'fade' }} />
         <Stack.Screen name="bulten/[id]" />
+        <Stack.Screen name="iletisim" />
         <Stack.Screen name="giris" options={{ presentation: 'modal' }} />
       </Stack>
       <Welcome />
