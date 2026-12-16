@@ -46,8 +46,8 @@ export default function ContactScreen() {
         <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
           <ListRow icon="business-outline" label="Yayıncı / geliştirici" value={CONTACT.publisher} />
           <ListRow icon="mail-outline" label="E-posta" value={CONTACT.email} onPress={() => mail('Ordu Haber')} />
-          <ListRow icon="globe-outline" label="Web sitesi" value={CONTACT.website.replace(/^https?:\/\//, '')} onPress={() => site(CONTACT.website)} />
-          <ListRow icon="document-text-outline" label="İletişim sayfası" onPress={() => site(CONTACT.contactPage)} last />
+          <ListRow icon="globe-outline" label="Web sitesi" value={CONTACT.website.replace(/^https?:\/\//, '').replace(/\/$/, '')} onPress={() => site(CONTACT.website)} />
+          <ListRow icon="document-text-outline" label="İletişim formu" value="kodlune.com/iletisim" onPress={() => site(CONTACT.contactPage)} last />
         </View>
 
         <Label>Haber kaynakları</Label>

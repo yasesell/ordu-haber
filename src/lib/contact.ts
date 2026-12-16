@@ -2,6 +2,6 @@
 export const CONTACT = {
   email: 'destek@kodlune.com',
   publisher: 'Kodlune',
-  website: 'https://orduhaber-99edd.web.app',
-  contactPage: 'https://orduhaber-99edd.web.app/iletisim',
+  website: 'https://kodlune.com/orduhaber/',
+  contactPage: 'https://kodlune.com/iletisim.html',
 };
