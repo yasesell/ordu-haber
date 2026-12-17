@@ -1,0 +1,48 @@
+name: App Store sayfası (sürüm ve ekran görüntüleri)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App Store sürüm numarası (derlemedeki sürümle aynı olmalı)'
+        default: '2.0.0'
+      shots:
+        description: 'ios-shots sürümünden yüklenecek dosyalar (virgüllü, sırayla); boşsa yalnızca sürüm numarası'
+        default: '1-akis.png,2-bugun.png,3-spor.png,4-kaynaklar.png,7-akis-koyu.png'
+
+permissions:
+  contents: read
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'QL9VZZ9VJ4' }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || '706e93ad-1f47-4cb0-a934-f4717eba999d' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Anahtar
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          [ -n "$P8" ] || { echo "::error::ASC_KEY_P8 eksik"; exit 1; }
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/key.p8"; chmod 600 "$RUNNER_TEMP/key.p8"
+      - name: Ekran görüntülerini indir
+        if: ${{ inputs.shots != '' }}
+        run: |
+          mkdir -p shots
+          IFS=',' read -ra L <<< "${{ inputs.shots }}"
+          for f in "${L[@]}"; do gh release download ios-shots -p "$f" -D shots; done
+          ls -la shots
+      - name: App Store Connect'i güncelle
+        run: |
+          FILES=""
+          if [ -n "${{ inputs.shots }}" ]; then IFS=',' read -ra L <<< "${{ inputs.shots }}"; for f in "${L[@]}"; do FILES="$FILES shots/$f"; done; fi
+          ASC_KEY_PATH="$RUNNER_TEMP/key.p8" node .github/scripts/asc-metadata.mjs "${{ inputs.version }}" $FILES
+      - name: Anahtarı sil
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"
