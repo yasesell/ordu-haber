@@ -1,5 +1,6 @@
 // AdMob reklamları: izin (UMP), banner'lar ve seyrek geçiş reklamı.
 // Geliştirme derlemesinde Google'ın test reklamları gösterilir; gerçek kimlikler yalnızca sürüm derlemesinde.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useState } from 'react';
 import { Platform, View } from 'react-native';
 import mobileAds, {
@@ -48,10 +49,22 @@ const setReady = (v: boolean) => {
 };
 const isAdFree = () => adFree;
 
+/** Telefonda kayıtlı, süresi dolmamış reklamsız abonelik var mı (premium.ts ile aynı anahtar) */
+async function premiumOnDevice() {
+  try {
+    const raw = await AsyncStorage.getItem('ordu-haber:premium');
+    return !!raw && ((JSON.parse(raw) as { until?: number }).until ?? 0) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 /** Uygulama açılışında bir kez: izin formu (gerekliyse), ardından SDK başlatma. */
 export async function initAds() {
   // iOS için AdMob'da ayrı uygulama ve reklam birimleri açılana kadar iOS'ta reklam gösterilmez
   if (Platform.OS === 'ios' && !IOS_ADS) return;
+  // Reklamsız abonelikte reklam SDK'sı açılmaz, iOS'ta izleme izni de sorulmaz
+  if (await premiumOnDevice()) return;
   try {
     await AdsConsent.gatherConsent();
   } catch {
