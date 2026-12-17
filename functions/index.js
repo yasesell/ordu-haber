@@ -26,6 +26,7 @@ import { mergeServices } from './services.js';
 import { LEAGUES, kickoffMs, parseGroups, parseStandings, parseWeekMatches, parseWeekNo, prettyTeam } from './sports.js';
 import { activeAds, pickBulletin, safeAdUrl } from './digest.js';
 import { keywords } from './search.js';
+import { appleRoot, subscriptionState, verifyJws } from './appstore.js';
 
 const REGION = 'europe-west3';
 const DATABASE = 'haber';
@@ -1196,7 +1197,31 @@ const PLAY_SA = 'github-deploy@orduhaber-99edd.iam.gserviceaccount.com';
 const playAuth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/androidpublisher'] });
 
 /** Uygulamadan gelen satın alma jetonunu Google Play'e sorar; aktifse bitiş tarihini döner. */
+const IOS_SKUS = ['reklamsiz_aylik', 'reklamsiz_yillik'];
+
+/** App Store satın alması: Apple imzalı işlem kaydı (JWS) sunucuda doğrulanır */
+async function verifyAppleSubscription(req) {
+  const jws = String(req.data?.purchaseToken ?? '');
+  if (!IOS_SKUS.includes(req.data?.productId) || jws.length < 100 || jws.length > 20000) throw new HttpsError('invalid-argument', 'Geçersiz satın alma');
+  let st;
+  try {
+    const tx = verifyJws(jws, await appleRoot());
+    st = subscriptionState(tx, { bundleId: PACKAGE, productIds: IOS_SKUS });
+    st.productId = tx.productId;
+  } catch (e) {
+    logger.warn('App Store satın alması doğrulanamadı', { msg: e?.message });
+    throw new HttpsError('failed-precondition', 'Satın alma doğrulanamadı');
+  }
+  const id = createHash('sha256').update(`ios:${st.originalId ?? jws}`).digest('hex').slice(0, 40);
+  await db.collection('purchases').doc(id).set(
+    { store: 'app_store', productId: st.productId, env: st.environment, expiry: st.expiry ? Timestamp.fromMillis(st.expiry) : null, uid: req.auth?.uid ?? null, checkedAt: FieldValue.serverTimestamp() },
+    { merge: true },
+  );
+  return { active: st.active, expiry: st.expiry };
+}
+
 export const verifySubscription = onCall({ ...callOpts, serviceAccount: PLAY_SA }, async (req) => {
+  if (req.data?.platform === 'ios') return verifyAppleSubscription(req);
   const token = String(req.data?.purchaseToken ?? '');
   if (req.data?.productId !== SUB_SKU || token.length < 20 || token.length > 2000) throw new HttpsError('invalid-argument', 'Geçersiz satın alma');
   const client = await playAuth.getClient();

@@ -10,19 +10,28 @@ import mobileAds, {
   InterstitialAd,
   TestIds,
 } from 'react-native-google-mobile-ads';
+import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
 
-const REAL = {
-  feed: 'ca-app-pub-8120873568118403/6103304415', // Akış arası banner
-  article: 'ca-app-pub-8120873568118403/5560378934', // Haber altı banner
-  anchor: 'ca-app-pub-8120873568118403/6574077704', // Alt sabit banner
-  interstitial: 'ca-app-pub-8120873568118403/5879943132', // Haber geçiş
-};
+const REAL = Platform.select({
+  ios: {
+    feed: 'ca-app-pub-8120873568118403/1063698321', // Akış arası banner
+    article: 'ca-app-pub-8120873568118403/4602799724', // Haber altı banner
+    anchor: 'ca-app-pub-8120873568118403/7485957241', // Alt sabit banner
+    interstitial: 'ca-app-pub-8120873568118403/3498289978', // Haber geçiş
+  },
+  default: {
+    feed: 'ca-app-pub-8120873568118403/6103304415', // Akış arası banner
+    article: 'ca-app-pub-8120873568118403/5560378934', // Haber altı banner
+    anchor: 'ca-app-pub-8120873568118403/6574077704', // Alt sabit banner
+    interstitial: 'ca-app-pub-8120873568118403/5879943132', // Haber geçiş
+  },
+});
 const ID = __DEV__
   ? { feed: TestIds.BANNER, article: TestIds.BANNER, anchor: TestIds.ADAPTIVE_BANNER, interstitial: TestIds.INTERSTITIAL }
   : REAL;
 
-/** iOS reklam birimleri hazır olunca true yapılıp REAL kimlikleri iOS'a göre ayrılmalı */
-const IOS_ADS = false;
+/** iOS'ta AdMob açık (ayrı iOS uygulaması ve reklam birimleri) */
+const IOS_ADS = true;
 
 /** Akışta kaç haberde bir reklam gösterilir */
 export const FEED_AD_EVERY = 7;
@@ -51,6 +60,10 @@ export async function initAds() {
   try {
     const { canRequestAds } = await AdsConsent.getConsentInfo();
     if (!canRequestAds) return;
+    if (Platform.OS === 'ios') {
+      // Apple'ın izleme izni (ATT): reddedilirse kişiselleştirilmemiş reklam gösterilir
+      await requestTrackingPermissionsAsync().catch(() => undefined);
+    }
     await mobileAds().initialize();
     setReady(true);
     loadInterstitial();

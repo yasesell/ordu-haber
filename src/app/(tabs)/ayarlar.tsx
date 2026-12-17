@@ -139,11 +139,8 @@ export default function SettingsScreen() {
 
       <Label>Katkı</Label>
       <View style={[styles.card, { backgroundColor: colors.surface, paddingVertical: 2 }]}>
-        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} last={Platform.OS === 'ios'} />
-        {/* Abonelik şimdilik yalnızca Google Play'de; iOS'ta reklam da yok */}
-        {Platform.OS !== 'ios' && (
-          <ListRow icon="sparkles-outline" label="Reklamsız Ordu Haber" value={premium.active ? 'Etkin' : undefined} onPress={() => router.push('/reklamsiz')} last />
-        )}
+        <ListRow icon="megaphone-outline" label="Haber ihbar et" value="Fotoğraflı" onPress={() => router.push('/ihbar')} />
+        <ListRow icon="sparkles-outline" label="Reklamsız Ordu Haber" value={premium.active ? 'Etkin' : undefined} onPress={() => router.push('/reklamsiz')} last />
       </View>
 
       {account?.isAdmin && (

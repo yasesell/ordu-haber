@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { ScreenHeader } from '../components/ScreenHeader';
 import { Text } from '../components/Text';
 import { Button } from '../components/ui';
 import { track } from '../lib/track';
-import { MANAGE_URL, restore, subscribe, usePremium, type PlanId } from '../lib/premium';
+import { MANAGE_URL, restore, subscribe, TERMS_URL, usePremium, type PlanId } from '../lib/premium';
 import { useApp } from '../lib/store';
 
 const PERKS: { icon: keyof typeof Ionicons.glyphMap; text: string }[] = [
@@ -101,8 +101,18 @@ export default function AdFreeScreen() {
         )}
         <Button label="Satın alımları geri yükle" variant="ghost" onPress={() => restore(true)} />
         <Text style={{ color: colors.muted, fontSize: 12, lineHeight: 17 }}>
-          Ödeme Google Play hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse otomatik yenilenir. İptal ve iade Google Play üzerinden yapılır.
+          {Platform.OS === 'ios'
+            ? 'Ödeme onaylandığında Apple Kimliği hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse aynı fiyattan otomatik yenilenir; yenileme ücreti dönem bitmeden önceki 24 saat içinde alınır. Aboneliği App Store hesap ayarlarından yönetebilir ve iptal edebilirsin.'
+            : 'Ödeme Google Play hesabından alınır. Abonelik, dönem bitmeden en az 24 saat önce iptal edilmezse otomatik yenilenir. İptal ve iade Google Play üzerinden yapılır.'}
         </Text>
+        <View style={{ flexDirection: 'row', gap: 18, flexWrap: 'wrap' }}>
+          <Text onPress={() => WebBrowser.openBrowserAsync(TERMS_URL).catch(() => undefined)} style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>
+            Kullanım koşulları
+          </Text>
+          <Text onPress={() => WebBrowser.openBrowserAsync('https://kodlune.com/orduhaber/gizlilik.html').catch(() => undefined)} style={{ color: colors.accent, fontSize: 13, fontWeight: '700' }}>
+            Gizlilik politikası
+          </Text>
+        </View>
       </ScrollView>
     </View>
   );
