@@ -11,6 +11,10 @@ DEVICE=$(xcrun simctl list devicetypes | grep -Eo 'iPhone 1[6-9] Pro Max' | tail
 RUNTIME=$(xcrun simctl list runtimes | grep -Eo 'com.apple.CoreSimulator.SimRuntime.iOS-[0-9-]+' | tail -1)
 echo "Cihaz: $DEVICE, çalışma ortamı: $RUNTIME"
 UDID=$(xcrun simctl create shots "$DEVICE" "$RUNTIME")
+# Derin bağlantılar "… ile açılsın mı?" sormadan açılsın (simülatörün şema onay listesi)
+PREFS="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences"
+mkdir -p "$PREFS"
+/usr/libexec/PlistBuddy -c "Add :com.apple.CoreSimulator.CoreSimulatorBridge-->orduhaber string $BUNDLE" "$PREFS/com.apple.launchservices.schemeapproval.plist" || true
 xcrun simctl boot "$UDID"
 xcrun simctl bootstatus "$UDID" -b
 xcrun simctl status_bar "$UDID" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
