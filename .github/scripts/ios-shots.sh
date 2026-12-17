@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # App Store için iPhone ekran görüntüleri (6.9", iPhone 16 Pro Max: 1320x2868).
 # Simülatöre derlenmiş .app yüklenir; tanıtım ekranı ve reklamlar, uygulamanın kendi kayıt anahtarlarına
-# yazılarak atlanır (welcomed, reklamsız). Gezinme derin bağlantılarla ve idb dokunuşlarıyla yapılır.
+# yazılarak atlanır (welcomed, reklamsız). Gezinme derin bağlantılarla yapılır.
 set -u
 APP_PATH="$1"
 BUNDLE=com.orduhaber.app
@@ -32,15 +32,14 @@ PY
 
 shot() { sleep "${2:-6}"; xcrun simctl io "$UDID" screenshot --type=png "$OUT/$1.png"; }
 open_url() { xcrun simctl openurl "$UDID" "$1"; }
-tap() { idb ui tap --udid "$UDID" "$1" "$2" 2>/dev/null || true; }
 
 xcrun simctl launch "$UDID" "$BUNDLE"
 shot 1-akis 40
-tap 220 560; shot 2-haber 8
+open_url "orduhaber://bugun"; shot 2-bugun 8
 open_url "orduhaber://spor"; shot 3-spor 10
 open_url "orduhaber://kaynaklar"; shot 4-kaynaklar 6
 open_url "orduhaber://ayarlar"; shot 5-ayarlar 5
-open_url "orduhaber://ara"; sleep 3; idb ui text --udid "$UDID" "Fatsa" 2>/dev/null || true; shot 6-ara 8
+open_url "orduhaber://kaydedilenler"; shot 6-kaydedilenler 5
 
 # Koyu tema: akış ve haber
 xcrun simctl ui "$UDID" appearance dark

@@ -34,10 +34,6 @@ jobs:
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO | tail -20
           echo "APP_PATH=$PWD/build/Build/Products/Release-iphonesimulator/$SCHEME.app" >> $GITHUB_ENV
-      - name: idb (dokunma aracı)
-        run: |
-          brew tap facebook/fb && brew install idb-companion
-          pip3 install --break-system-packages fb-idb || pip3 install fb-idb
       - name: Ekran görüntüleri
         run: bash .github/scripts/ios-shots.sh "$APP_PATH"
       - name: Sürüme yükle
