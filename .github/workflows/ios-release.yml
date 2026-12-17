@@ -6,8 +6,8 @@ name: iOS App Store yüklemesi
 # Gerekenler (bir kez):
 #   - Apple Developer Program üyeliği ve App Store Connect'te "com.orduhaber.app" paket kimliğiyle açılmış uygulama kaydı
 #   - App Store Connect > Kullanıcılar ve Erişim > Entegrasyonlar > App Store Connect API'de "Admin" rolünde bir anahtar
-#   - GitHub > Settings > Secrets and variables > Actions: ASC_KEY_P8 = AuthKey_DAXYSHQBM5.p8 dosyasının tüm içeriği
-#     (anahtar kimliği DAXYSHQBM5, Issuer ID ve Team ID 7YNA46BLZR aşağıda varsayılan; gizli değer değiller)
+#   - GitHub > Settings > Secrets and variables > Actions: ASC_KEY_P8 = AuthKey_QL9VZZ9VJ4.p8 dosyasının tüm içeriği
+#     (anahtar kimliği QL9VZZ9VJ4, Issuer ID ve Team ID 7YNA46BLZR aşağıda varsayılan; gizli değer değiller)
 on:
   workflow_dispatch:
 
@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 90
     env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'DAXYSHQBM5' }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID || 'QL9VZZ9VJ4' }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID || '706e93ad-1f47-4cb0-a934-f4717eba999d' }}
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '7YNA46BLZR' }}
     steps:
