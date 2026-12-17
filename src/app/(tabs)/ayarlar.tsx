@@ -126,9 +126,15 @@ export default function SettingsScreen() {
         <Card>
           <Text style={{ color: colors.text, fontSize: 16, fontWeight: '800' }}>Giriş yap</Text>
           <Text style={{ color: colors.textSoft, fontSize: 14, lineHeight: 20, marginTop: 4, marginBottom: 12 }}>
-            Kaydettiğin haberler telefon değişse de kaybolmasın. Google hesabınla tek dokunuşta girersin.
+            {Platform.OS === 'ios'
+              ? 'Kaydettiğin haberler telefon değişse de kaybolmasın. Apple ya da Google hesabınla tek dokunuşta girersin.'
+              : 'Kaydettiğin haberler telefon değişse de kaybolmasın. Google hesabınla tek dokunuşta girersin.'}
           </Text>
-          <Button label="Google ile giriş yap" icon="logo-google" onPress={() => router.push('/giris')} />
+          <Button
+            label={Platform.OS === 'ios' ? 'Giriş yap' : 'Google ile giriş yap'}
+            icon={Platform.OS === 'ios' ? 'person-circle-outline' : 'logo-google'}
+            onPress={() => router.push('/giris')}
+          />
         </Card>
       )}
 
