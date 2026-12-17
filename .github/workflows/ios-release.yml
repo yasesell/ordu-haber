@@ -62,41 +62,75 @@ jobs:
           pod repo update --silent || true
           pod install --repo-update
 
-      - name: Arşivle (bulut imzası)
+      - name: Dağıtım imzası (geçici sertifika ve App Store profili)
+        run: |
+          S="$RUNNER_TEMP/sign"; mkdir -p "$S"; echo "SIGN=$S" >> $GITHUB_ENV
+          openssl req -new -newkey rsa:2048 -nodes -keyout "$S/dist.key" -out "$S/dist.csr" -subj "/CN=Ordu Haber CI/C=TR" 2>/dev/null
+          ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 node .github/scripts/asc-signing.mjs create "$S/dist.csr" "$S"
+          openssl x509 -inform DER -in "$S/dist.cer" -out "$S/dist.pem"
+          PW=$(openssl rand -hex 16)
+          openssl pkcs12 -export -legacy -inkey "$S/dist.key" -in "$S/dist.pem" -out "$S/dist.p12" -passout pass:$PW 2>/dev/null \
+            || openssl pkcs12 -export -inkey "$S/dist.key" -in "$S/dist.pem" -out "$S/dist.p12" -passout pass:$PW
+          KC="$RUNNER_TEMP/build.keychain-db"; KCPW=$(openssl rand -hex 16)
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 7200 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security import "$S/dist.p12" -k "$KC" -P "$PW" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          UUID=$(jq -r .profileUuid "$S/ids.json"); NAME=$(jq -r .profileName "$S/ids.json")
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp "$S/profile.mobileprovision" ~/Library/MobileDevice/Provisioning\ Profiles/$UUID.mobileprovision
+          echo "PROFILE_NAME=$NAME" >> $GITHUB_ENV
+          echo "PROFILE_UUID=$UUID" >> $GITHUB_ENV
+          rm -f "$S/dist.key" "$S/dist.p12"
+
+      - name: Arşivle
         run: |
           cd ios
           WS=$(ls -d *.xcworkspace | head -1); SCHEME=${WS%.xcworkspace}
-          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
+          # Yalnızca uygulama hedefini elle imzaya çevir (Pods hedefleri profil kabul etmez)
+          ruby -e '
+            require "xcodeproj"
+            p = Xcodeproj::Project.open(Dir["*.xcodeproj"].first)
+            t = p.native_targets.find { |x| x.product_type == "com.apple.product-type.application" }
+            t.build_configurations.each do |c|
+              c.build_settings["CODE_SIGN_STYLE"] = "Manual"
+              c.build_settings["DEVELOPMENT_TEAM"] = ENV["TEAM_ID"]
+              c.build_settings["CODE_SIGN_IDENTITY"] = "Apple Distribution"
+              c.build_settings["CODE_SIGN_IDENTITY[sdk=iphoneos*]"] = "Apple Distribution"
+              c.build_settings["PROVISIONING_PROFILE_SPECIFIER"] = ENV["PROFILE_UUID"]
+            end
+            p.save
+            puts "İmza ayarlandı: #{t.name}"'
           set -o pipefail
           xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/OrduHaber.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            archive | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|warning: .*sign|ARCHIVE" || true
+            archive | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|ARCHIVE" || true
           test -d "$RUNNER_TEMP/OrduHaber.xcarchive" || { tail -80 "$RUNNER_TEMP/archive.log"; exit 1; }
 
-      - name: App Store Connect'e yükle
+      - name: Dışa aktar ve App Store Connect'e yükle
         run: |
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
             <key>method</key><string>app-store-connect</string>
-            <key>destination</key><string>upload</string>
             <key>teamID</key><string>$TEAM_ID</string>
-            <key>signingStyle</key><string>automatic</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key><dict><key>com.orduhaber.app</key><string>$PROFILE_UUID</string></dict>
             <key>uploadSymbols</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           EOF
-          KEY=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8
           set -o pipefail
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/OrduHaber.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            | tee "$RUNNER_TEMP/export.log" | tail -40
+            | tee "$RUNNER_TEMP/export.log" | tail -20
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa | head -1); echo "IPA: $IPA"
+          xcrun altool --upload-app --type ios -f "$IPA" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee "$RUNNER_TEMP/upload.log" | tail -20
+          grep -qiE "UPLOAD SUCCEEDED|No errors uploading" "$RUNNER_TEMP/upload.log" || { echo "::error::Yükleme başarısız"; exit 1; }
           echo "SONUC Yapı $BUILD App Store Connect'e yüklendi; işlenince TestFlight'ta görünür."
 
       - name: Günlükler
@@ -108,6 +142,9 @@ jobs:
             ${{ runner.temp }}/*.log
           if-no-files-found: ignore
 
-      - name: Anahtarı sil
+      - name: Geçici imzayı ve anahtarı sil
         if: always()
-        run: rm -rf ~/.appstoreconnect
+        run: |
+          [ -n "${SIGN:-}" ] && ASC_KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8 node .github/scripts/asc-signing.mjs cleanup "$SIGN" || true
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -rf ~/.appstoreconnect "${SIGN:-/nonexistent}"
